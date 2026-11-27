@@ -1,0 +1,7 @@
+{
+  "name": "shunno-android-ui-tests",
+  "private": true,
+  "description": "Runs the Windows toolbar UI and page script with the Android adapter in Chromium and checks the host protocol.",
+  "scripts": { "test": "node ui.test.js" },
+  "devDependencies": { "playwright": "1.63.0" }
+}

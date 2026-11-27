@@ -1,29 +1,24 @@
-# Third-party notices
+# Third party notices
 
-Shunno Browser is proprietary software. It is built with the open-source Rust crates
-listed in `Cargo.lock`, which are licensed under permissive licenses (predominantly
-MIT and/or Apache-2.0). Their copyright notices and license texts must accompany
-binary distributions.
+Shunno Browser for Android contains the following open source components, used unmodified under
+their own licenses. Their terms apply to those components only.
 
-Generate the complete, exact notice file for each release with:
+| Component | License | Source |
+| :--- | :--- | :--- |
+| AndroidX WebKit (and its AndroidX dependencies) | Apache License 2.0 | https://developer.android.com/jetpack/androidx/releases/webkit |
+| Mozilla Readability 0.6.0 (Reader, from the Windows edition) | Apache License 2.0 | https://github.com/mozilla/readability |
+| Kotlin standard library | Apache License 2.0 | https://kotlinlang.org |
+| kotlinx.coroutines | Apache License 2.0 | https://github.com/Kotlin/kotlinx.coroutines |
 
-```
-cargo install cargo-about
-cargo about generate about.hbs > THIRD_PARTY_LICENSES.html
-```
+Test only (not shipped): JUnit 4 (Eclipse Public License 1.0).
 
-The `adblock` crate (Brave Software) is MPL-2.0 and is used unmodified; its source is available at
-https://github.com/brave/adblock-rust. If any of its files are ever modified, those files must be published.
+Not bundled: content filter lists (EasyList, EasyPrivacy, uBlock filters, Peter Lowe's list,
+Fanboy lists, IndianList). They are downloaded at runtime from their publishers when enabled
+and remain under their publishers' licenses (GPLv3, CC BY-SA 3.0 and similar).
 
-Runtime components fetched on demand (not bundled):
-- Microsoft Edge WebView2 Runtime (Microsoft Software License Terms), provided by Windows.
-- FFmpeg essentials build from gyan.dev (GPL). Downloaded and run as a separate program.
-- yt-dlp from github.com/yt-dlp/yt-dlp (Unlicense). Downloaded and run as a separate program.
-- EasyList and EasyPrivacy filter lists (GPLv3 / CC BY-SA 3.0), downloaded weekly from easylist.to. Used as data, not bundled.
+The interface and page scripts in `app/src/main/assets/windows/` are Shunno Browser for Windows
+files (same owner, same license).
 
-## Mozilla Readability 0.6.0
+The built in starter list (`app/src/main/assets/builtin_filters.txt`) was written for Shunno.
 
-Used by Reader (`assets/js/readability.min.js`, and `isProbablyReaderable` in `assets/js/content_guard.js`), minified, otherwise unmodified.
-Source: https://github.com/mozilla/readability
-
-Copyright (c) 2010 Arc90 Inc. Licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+The full Apache License 2.0 text: https://www.apache.org/licenses/LICENSE-2.0

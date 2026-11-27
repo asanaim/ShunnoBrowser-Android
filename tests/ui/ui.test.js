@@ -1,0 +1,169 @@
+// UI integration tests: the Windows toolbar (assets/windows/chrome.html) with the Android adapter,
+// and the Windows page script (content_guard.min.js) with the Android channel shim, in Chromium.
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const assets = path.resolve(__dirname, '../../app/src/main/assets');
+const out = path.resolve(__dirname, 'out');
+fs.mkdirSync(out, { recursive: true });
+let failures = 0;
+const check = (name, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ' :: ' + (detail || '')}`); if (!ok) failures++; };
+
+async function toolbar(browser, w, h, dark, touch = true, state = null) {
+  const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: touch ? 2 : 1, colorScheme: dark ? 'dark' : 'light', hasTouch: touch, isMobile: touch });
+  const errors = [], sent = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.exposeFunction('__androidHost', m => sent.push(m));
+  // The Android host exposes `shunnoUi` (WebMessageListener) and runs adapter.js at document start.
+  await page.addInitScript(() => { window.shunnoUi = { postMessage: m => window.__androidHost(m) }; });
+  await page.addInitScript({ path: path.join(assets, 'android/adapter.js') });
+  await page.goto('file://' + path.join(assets, 'windows/chrome.html'));
+  await page.addScriptTag({ path: path.join(__dirname, 'state.js') });
+  await page.evaluate(s => window.renderChromeState(Object.assign(makeState(), s || {})), state);
+  await page.waitForTimeout(300);
+  return { page, errors, sent };
+}
+
+(async () => {
+  const browser = await chromium.launch();
+
+  // ---- Toolbar on a phone ----
+  const { page, errors, sent } = await toolbar(browser, 412, 915, false);
+  check('toolbar renders without script errors', errors.length === 0, errors.join(' | '));
+  check('adapter provides window.ipc (CHROME_H reaches the host)', sent.some(m => m.startsWith('CHROME_H:')), JSON.stringify(sent));
+  const hidden = await page.evaluate(() => [...document.querySelectorAll('.win-btn, #import-card, [onclick*="INSTALL_FFMPEG"], [onclick*="EXT_ADD"]')].every(e => getComputedStyle(e).display === 'none'));
+  check('desktop only controls hidden on Android', hidden);
+  check('window.ipc cannot be replaced by later script', await page.evaluate(() => { try { window.ipc = null; } catch (e) {} return !!window.ipc && typeof window.ipc.postMessage === 'function'; }));
+  await page.screenshot({ path: path.join(out, 'phone-light-toolbar.png') });
+  check('phone layout uses the device width (viewport)', await page.evaluate(() => window.innerWidth === 412), String(await page.evaluate(() => window.innerWidth)));
+
+  sent.length = 0;
+  await page.click('#btn-controls');
+  await page.waitForTimeout(400);
+  check('Settings and more opens the Controls drawer', sent.includes('DRAWER_OPEN:controls'), JSON.stringify(sent));
+  check('Windows folder path is replaced in UI text', await page.evaluate(() => !document.body.innerText.includes('LOCALAPPDATA')));
+  await page.screenshot({ path: path.join(out, 'phone-light-controls.png') });
+  await page.evaluate(() => closeDrawer());
+
+  sent.length = 0;
+  await page.evaluate(() => toggleDrawer('downloads'));
+  await page.waitForTimeout(400);
+  check('Downloads drawer opens', sent.includes('DRAWER_OPEN:downloads'), JSON.stringify(sent));
+  const segText = await page.evaluate(() => document.body.innerText.includes('ubuntu.iso'));
+  check('download list shows the host task', segText);
+  await page.screenshot({ path: path.join(out, 'phone-light-downloads.png') });
+  await page.evaluate(() => closeDrawer());
+
+  sent.length = 0;
+  const url = await page.$('#url-input, input[type=text]');
+  await page.evaluate(() => { const i = document.querySelector('#url-input') || document.querySelector('input'); i.focus(); i.value = 'example.com'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await page.waitForTimeout(200);
+  check('address field sends NAV', sent.some(m => m.startsWith('NAV:example.com')), JSON.stringify(sent));
+
+  sent.length = 0;
+  await page.evaluate(() => window.__shunnoShortcut('new-tab'));
+  await page.waitForTimeout(200);
+  check('New Tab shortcut sends NEW_TAB', sent.includes('NEW_TAB'), JSON.stringify(sent));
+
+  // Home page (New Tab) state.
+  await page.evaluate(() => { window.renderChromeState(makeState({ active_tab: 1, active_url: 'shunno://newtab', active_host: '' })); window.__showHomeNow && window.__showHomeNow(); });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(out, 'phone-light-newtab.png') });
+  check('New Tab page renders without errors', errors.length === 0, errors.join(' | '));
+
+  // Permission prompt and duplicate alert from host state.
+  await page.evaluate(() => window.renderChromeState(makeState({ perm_prompt: { id: 7, origin: 'https://meet.example', host: 'meet.example', kind: 'camera', label: 'use your camera', icon: '📷', private: false } })));
+  await page.waitForTimeout(300);
+  sent.length = 0;
+  const allowed = await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /allow/i.test(x.textContent) && x.offsetParent); if (b) b.click(); return !!b; });
+  await page.waitForTimeout(200);
+  check('permission prompt answers PERM_DECIDE', allowed && sent.some(m => m.startsWith('PERM_DECIDE:7|allow')), JSON.stringify(sent));
+  await page.close();
+
+  // ---- Dark theme and tablet ----
+  const dark = await toolbar(browser, 412, 915, true);
+  await dark.page.evaluate(() => window.renderChromeState(makeState({ global: Object.assign(makeState().global, { full_dark_mode: true, theme_mode: 'dark' }) })));
+  await dark.page.evaluate(() => toggleDrawer('controls'));
+  await dark.page.waitForTimeout(400);
+  await dark.page.screenshot({ path: path.join(out, 'phone-dark-controls.png') });
+  check('dark theme renders without errors', dark.errors.length === 0, dark.errors.join(' | '));
+  await dark.page.close();
+  const tab = await toolbar(browser, 1024, 768, false);
+  await tab.page.screenshot({ path: path.join(out, 'tablet-light-toolbar.png') });
+  check('tablet layout renders without errors', tab.errors.length === 0, tab.errors.join(' | '));
+
+  // ---- Large screens: tablets and Chromebooks (mouse, no touch, resizable windows) ----
+  for (const [name, w, h, touch] of [['tablet-portrait', 800, 1280, true], ['tablet-landscape', 1280, 800, true], ['chromebook', 1366, 768, false], ['chromebook-narrow-window', 600, 700, false], ['desktop-window', 1920, 1080, false]]) {
+    const L = await toolbar(browser, w, h, false, touch);
+    const m = await L.page.evaluate(() => {
+      const field = document.querySelector('#url-input') || document.querySelector('input');
+      const r = field.getBoundingClientRect();
+      return { overflow: document.documentElement.scrollWidth - window.innerWidth, field: Math.round(r.width), fieldVisible: r.width > 0 && r.right <= window.innerWidth + 1 };
+    });
+    const chromeH = L.sent.filter(x => x.startsWith('CHROME_H:')).map(x => +x.slice(9)).pop();
+    check(`${name} ${w}x${h}: no errors`, L.errors.length === 0, L.errors.join(' | '));
+    check(`${name}: no horizontal overflow`, m.overflow <= 0, JSON.stringify(m));
+    check(`${name}: address field visible and usable (>= 240px)`, m.fieldVisible && m.field >= 240, JSON.stringify(m));
+    check(`${name}: toolbar height reported to the host`, chromeH > 30 && chromeH < 200, String(chromeH));
+    await L.page.screenshot({ path: path.join(out, `${name}-toolbar.png`) });
+    if (name === 'chromebook') {
+      await L.page.evaluate(() => toggleDrawer('downloads'));
+      await L.page.waitForTimeout(400);
+      await L.page.screenshot({ path: path.join(out, 'chromebook-downloads.png') });
+    }
+    await L.page.close();
+  }
+
+  // ---- YouTube qualities in the Windows Streams drawer (rows the host adds after resolving) ----
+  const spec = 'https://www.youtube.com/watch?v=jNQXAC9IVRw#shunno-yt=299+140';
+  const Y = await toolbar(browser, 412, 915, false, true, { streams: [
+    { url: spec, name: '1080p60 MP4 · Me at the zoo', size_label: '245.7 MB' },
+    { url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw#shunno-yt=251', name: 'Audio Opus 140 kbps (.webm) · Me at the zoo', size_label: '3.1 MB' },
+  ] });
+  await Y.page.evaluate(() => toggleDrawer('streams'));
+  await Y.page.waitForTimeout(400);
+  check('Streams drawer lists YouTube qualities', await Y.page.evaluate(() => document.body.innerText.includes('1080p60 MP4') && document.body.innerText.includes('Audio Opus')));
+  await Y.page.screenshot({ path: path.join(out, 'phone-youtube-qualities.png') });
+  Y.sent.length = 0;
+  await Y.page.click('#streams-list .list-row button');
+  await Y.page.waitForTimeout(200);
+  check('tapping a quality sends ENQUEUE_DL with the spec URL', Y.sent.includes('ENQUEUE_DL:16|' + spec), JSON.stringify(Y.sent));
+  await Y.page.close();
+  await tab.page.close();
+
+  // ---- Page script with the Android shim ----
+  const server = http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html');
+    res.end('<!doctype html><title>Test Page</title><body><div class="ad-banner" id="top-ad">AD</div><p class="content">Hello</p><video src="/v.mp4"></video></body>');
+  }).listen(0);
+  const port = server.address().port;
+  const token = 'tok' + Date.now();
+  const guard = fs.readFileSync(path.join(assets, 'windows/content_guard.min.js'), 'utf8')
+    .replace('__SHUNNO_IPC_TOKEN__', token).replace('__SHUNNO_POLICY_TABLE__', '{}').replace('__SHUNNO_POLICY_DEFAULT__', '[true,true,true,false,true]')
+    .replace('__SHUNNO_BG_MEDIA__', 'true').replace('__SHUNNO_FULL_DARK__', 'false').replace('__SHUNNO_PEEK__', 'true').replace('__SHUNNO_FP_SESSION__', 'abcd');
+  const p2 = await browser.newPage({ viewport: { width: 412, height: 800 }, isMobile: true, hasTouch: true });
+  const perr = [], got = [];
+  p2.on('pageerror', e => perr.push(e.message));
+  await p2.exposeFunction('__androidPage', m => got.push(m));
+  await p2.addInitScript(() => { window.shunnoNative = { postMessage: m => window.__androidPage(m) }; });
+  await p2.addInitScript({ path: path.join(assets, 'android/page_shim.js') });
+  await p2.addInitScript(guard);
+  await p2.goto(`http://127.0.0.1:${port}/`);
+  await p2.waitForTimeout(1500);
+  check('page script runs without errors', perr.length === 0, perr.join(' | '));
+  check('page messages carry the launch token', got.length > 0 && got.every(m => m.startsWith(token + '|')), JSON.stringify(got.slice(0, 5)));
+  const cos = got.filter(m => m.startsWith(token + '|COSMETIC:')).find(m => m.includes('ad-banner'));
+  check('page reports class and id names for element hiding', !!cos && cos.includes('ad-banner'), String(cos).slice(0, 200));
+  await p2.evaluate(() => window.__shunnoApplyCosmetic('.ad-banner{display:none!important}'));
+  check('host CSS hides the element', await p2.evaluate(() => getComputedStyle(document.querySelector('.ad-banner')).display === 'none'));
+  check('page cannot replace the channel', await p2.evaluate(() => { try { window.chrome.webview = null; } catch (e) {} return typeof window.chrome.webview.postMessage === 'function'; }));
+  await p2.evaluate(() => window.__shunnoSetMuted(true));
+  check('tab mute mutes media', await p2.evaluate(() => document.querySelector('video').muted === true));
+  await p2.close();
+  server.close();
+
+  await browser.close();
+  console.log(failures === 0 ? 'ALL PASSED' : `${failures} FAILED`);
+  process.exit(failures === 0 ? 0 : 1);
+})();

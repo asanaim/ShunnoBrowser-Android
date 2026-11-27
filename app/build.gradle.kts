@@ -1,32 +1,41 @@
+import java.util.Properties
+
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    alias(libs.plugins.android.application)
 }
 
 android {
-    namespace = "com.shunnobrowser.app"
-    compileSdk = 34
-
+    namespace = "io.github.asanaim.shunno"
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     defaultConfig {
-        applicationId = "com.shunnobrowser.app"
-        minSdk = 26
-        targetSdk = 34
-        versionCode = 2240
-        versionName = "2.24.0"
-
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
+        applicationId = "io.github.asanaim.shunno"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0.0"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    // Release signing comes from environment variables or an untracked keystore.properties;
+    // without them the release APK is built unsigned. See docs/DEPLOYMENT.md.
+    val keystoreProps = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f ->
+        Properties().apply { f.inputStream().use { load(it) } }
+    }
+    fun signingValue(key: String, env: String): String? = System.getenv(env) ?: keystoreProps?.getProperty(key)
+    val storePath = signingValue("storeFile", "SHUNNO_KEYSTORE")
     signingConfigs {
-        create("release") {
-            val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
-                ?: "${System.getProperty("user.home")}/.android/debug.keystore"
-            storeFile = file(ksPath)
-            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "android"
-            keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "androiddebugkey"
-            keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: "android"
+        if (storePath != null) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword = signingValue("storePassword", "SHUNNO_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "SHUNNO_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "SHUNNO_KEY_PASSWORD")
+            }
         }
     }
 
@@ -34,44 +43,52 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
+        }
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+        // Same shrunk code and size as release, signed with the local debug key so testers can
+        // install it without the release keystore. Separate app id: it installs beside release.
+        create("preview") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            matchingFallbacks += listOf("release")
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-    buildFeatures {
-        compose = true
-    }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.14"
-    }
     packaging {
-        jniLibs {
-            useLegacyPackaging = false
-        }
+        dex.useLegacyPackaging = true
+        resources.excludes += setOf("/META-INF/**", "kotlin/**", "DebugProbesKt.bin", "kotlin-tooling-metadata.json")
     }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        warningsAsErrors = false
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
+    }
+
+    testOptions { unitTests.isReturnDefaultValues = false }
+}
+
+kotlin { jvmToolchain(21) }
+
+tasks.withType<Test>().configureEach {
+    System.getProperty("shunno.lists")?.let { systemProperty("shunno.lists", it) }
+    testLogging { showStandardStreams = true }
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
-    implementation("androidx.activity:activity-compose:1.9.1")
-    implementation(platform("androidx.compose:compose-bom:2024.06.00"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.webkit:webkit:1.11.0")
-    implementation("androidx.biometric:biometric:1.1.0")
-    implementation("androidx.media:media:1.7.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // Deliberately minimal: the interface is the Windows HTML UI, rendered by the system WebView.
+    implementation(libs.androidx.webkit)
+    implementation(libs.kotlinx.coroutines.android)
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    // Real org.json for JVM tests (Android ships its own; this is not packaged).
+    testImplementation(libs.org.json)
 }

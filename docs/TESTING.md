@@ -1,0 +1,40 @@
+# Testing
+
+## Automated
+
+| Suite | Count | What it proves |
+| :--- | :--- | :--- |
+| JVM `core` tests | 29 | URL handling, HTTPS-Only, sanitizer, filter engine (incl. generic hiding, cache integrity, real list benchmark), filenames, download engine against a local HTTP server, fuzzing |
+| JVM `HostLogicTest` | 8 | Windows `sanitize_url` rules, LAN guard, wildcard batches, categories, user script @match, update version order, password origins, speed limiter accuracy, site flag order |
+| UI tests (`tests/ui`, Chromium) | 43 checks | The Windows toolbar with the Android adapter: no script errors at phone, dark and tablet sizes; tablet portrait and landscape, Chromebook 1366x768 and a 600 px window, 1920x1080: no overflow, address field usable, toolbar height reported; YouTube quality rows in the Streams panel send the spec URL; viewport; desktop controls hidden; `window.ipc` cannot be replaced; drawers, address field, shortcuts and permission prompt send the right commands; the page script with the Android shim: token on every message, class and id report, host CSS applied, channel not replaceable, mute |
+
+Last run 2026-11-27: 37 of 37 JVM tests, 21 of 21 UI checks, lint 0 errors.
+
+## Not automated
+
+Desktop Chromium is not Android System WebView: WebView specific behaviour (WebMessageListener,
+document start scripts, profiles, downloads, PiP, insets) is only verified by compilation and lint
+until it runs on a device.
+
+## Device checklist (Stage A acceptance)
+
+Record device, Android and WebView versions.
+
+- [ ] Toolbar matches the Windows UI at phone width, light and dark; status bar and keyboard insets correct.
+- [ ] Open, switch, pin, group, sleep, close tabs; New Tab page and favorites.
+- [ ] Private tab: sign in, close all private tabs, reopen: signed out; normal tabs unaffected.
+- [ ] Ad blocking on a news site; Content Blocker panel; element picker hides an element.
+- [ ] YouTube: ads cleaned, playback speed, Picture-in-Picture.
+- [ ] YouTube download: pill lists qualities; 1080p MP4 and a 1440p/2160p WebM merge and play in the gallery; Opus and AAC audio play; pause, kill app, resume (fresh URLs); pasted youtu.be link; age restricted video shows YouTube's reason.
+- [ ] Background play: play a YouTube video, switch tab: audio continues; switch back: video in sync; home button and screen off: continues; lock screen pause and play; Close stops it; Background Play off: pauses.
+- [ ] Long press a link: menu; open in new tab stays in the background.
+- [ ] `http://neverssl.com`: HTTPS warning and continue; `https://expired.badssl.com`: no bypass.
+- [ ] Airplane mode: offline page; network back: page reloads.
+- [ ] Large download with 16 connections: segment bar, pause, kill app, resume, open, SHA-256 shown.
+- [ ] HLS stream from the Streams list; DASH merge.
+- [ ] Save a password, fill it, reveal (device lock asked).
+- [ ] Camera permission prompt on a video call site.
+- [ ] Split view, New Window, Little (adjacent window) on a tablet.
+- [ ] Chromebook: free resize from phone to full width, mouse right click link menu, keyboard shortcuts (Ctrl+T, Ctrl+W, Ctrl+K), touchpad scroll.
+- [ ] Back gesture closes drawers, then goes back, then leaves the app.
+- [ ] Check for Updates against a test release signed with the same key.

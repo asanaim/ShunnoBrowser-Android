@@ -1,0 +1,108 @@
+# Feature parity with Shunno Browser for Windows v2.38.0
+
+The Android edition runs the Windows interface (`ui_chrome.rs` CHROME_HTML) and page script
+(`content_guard.js`) unchanged; the Android host answers the same commands. **Same** means the
+Windows behaviour is reproduced. **Adapted** means Android needs a different mechanism (described).
+**Not possible** means Android or its WebView offers no way to do it (reason given).
+
+## Tabs and windows
+
+| Feature | Status | Android |
+| :--- | :--- | :--- |
+| Tab strip, Chrome style widths, drag to reorder, close, New Tab, private tab buttons | Same | Windows UI |
+| Pin, duplicate, reopen closed (15), tab search, recently closed list | Same | |
+| Tab groups: new, add, ungroup, rename, colour, collapse, close | Same | |
+| Private tabs | Same | Isolated WebView profile, wiped when the last private tab closes and at every start |
+| Mute tab | Adapted | WebView has no mute switch: page media elements are muted (Web Audio is not) |
+| Sleep inactive tabs | Same | WebView released, history kept, rebuilt on selection |
+| Close unused tabs after N hours | Same | |
+| Split view | Same | Side by side at 600 dp and wider, stacked on narrow phones |
+| New Window | Adapted | A separate Android window (own task; split screen or freeform where available) |
+| Move tab to new window / to another window | Adapted | The page reloads in the target window (WebView state cannot move between windows) |
+| Little Shunno | Adapted | Opens a second window next to the current one (split screen) |
+| Peek (Shift+click) | Same | Needs a hardware keyboard |
+| Command palette, keyboard shortcuts | Same | Hardware keyboards (tablets, Chromebooks, DeX) |
+| Caption buttons, window snapping, drag to move window | Not possible | Android manages windows; hidden by the adapter |
+
+## Browsing
+
+| Feature | Status | Android |
+| :--- | :--- | :--- |
+| Address field, search engines (add, remove, choose) | Same | |
+| HTTPS-Only with warning page and one time continue link | Same | |
+| Tracking parameter removal, AMP to canonical | Same | |
+| Offline page with automatic retry | Same | Retries when Android reports a validated network |
+| Reader mode and its preferences | Same | Readability + reader.js from Windows |
+| Find on page with match count | Same | |
+| Zoom | Adapted | Text zoom (WebView has no page zoom factor API) |
+| Full screen | Same | |
+| Print to PDF | Same | Android print dialog, Save as PDF |
+| Capture screenshot | Adapted | Visible area, saved to Pictures/Shunno |
+| Save page as HTML | Same | Download/Shunno |
+| Dark mode (UI and prefers-color-scheme) | Same | |
+| Darken all sites | Same | Algorithmic darkening (needs a recent WebView) |
+| Set as default browser | Same | Android default browser request |
+| Background play | Same | Playing tabs stay attached when switched away; media playback foreground service with lock screen controls when the app is in the background |
+| Picture-in-Picture button, auto PiP on leaving | Adapted | Android PiP of the full screen video (WebView has no web PiP) |
+| Playback speed | Same | |
+| Favorites bar, New Tab favorites | Same | |
+
+## Privacy and security
+
+| Feature | Status | Android |
+| :--- | :--- | :--- |
+| Network ad and tracker blocking, list catalog, auto update interval, Update Now | Same | Shunno's own engine (Windows uses Brave adblock-rust) |
+| My Filters, import, export, invalid line report | Same | Files through the Android file picker |
+| Element picker (Hide Once, Hide Always) | Same | |
+| Element hiding, site specific and generic | Same | Generic rules keyed by the class and id names the page reports, as on Windows |
+| YouTube ad cleaning, SponsorBlock, cookie banner rejection, fingerprint shield | Same | content_guard.js |
+| Per site controls (Ad Blocker, JavaScript, Images, Mobile Site, YT Ad Clean, Reject Cookies, Fingerprint Shield) | Same | Mobile Site is on by default on Android; off requests the desktop site |
+| Block pop-ups | Same | |
+| Strict tracking | Adapted | Blocks third party cookies (on by default) |
+| Clear site data | Same | Cookies of the site and its origin storage |
+| Site permissions with prompt and per site list | Same | Camera, microphone, location, MIDI, protected media; Android asks for its own permission after Shunno's prompt |
+| SmartScreen | Adapted | Google Safe Browsing in Android System WebView |
+| Message token between page script and host | Same | Plus: only the top frame is listened to, and the toolbar channel exists only for the toolbar's own origin |
+| User scripts with SHA-256 approval and @match | Same | Added with the file picker instead of a folder |
+| Browser extensions | Not possible | Android System WebView has no extension support; hidden by the adapter |
+
+## Passwords
+
+| Feature | Status | Android |
+| :--- | :--- | :--- |
+| Offer to save or update, Never for a site, fill from the page menu | Same | |
+| Encrypted vault | Adapted | AES-256-GCM, key in the Android Keystore (Windows: DPAPI) |
+| Confirm before showing or copying (Windows Hello) | Adapted | Device lock (fingerprint, face or PIN), unlocked for 120 s as on Windows |
+| CSV import and Delete CSV | Same | |
+| Copy username or password | Same | Password copies are marked sensitive (hidden from the clipboard preview on Android 13+) |
+| Clear the engine's saved passwords | Not possible | Android WebView stores no passwords |
+
+## Downloads
+
+| Feature | Status | Android |
+| :--- | :--- | :--- |
+| Multi connection engine with 206 + Content-Range verification | Adapted | 1 to 16 connections (Windows 32) to limit battery and server throttling |
+| Pause, resume, fix link, remove, open, show | Same | Opens through Android; Show opens the Downloads app |
+| Duplicate detection (Open, Download Again, Overwrite) | Same | |
+| Clean finished, tidy on start | Same | |
+| Max concurrent, speed limit, scheduled start | Same | |
+| Batch URLs and [01-99] ranges | Same | |
+| When done: nothing, open folder, close browser | Same | |
+| Save to folder | Adapted | A subfolder of Download (scoped storage) |
+| Export list as CSV | Same | |
+| Segment bar, SHA-256 of finished files | Same | |
+| Floating download pill, stream sniffer, size probing, grab page links | Same | |
+| HLS (.m3u8) | Adapted | Built in: variants, byte ranges, fMP4, AES-128; joined without re-encoding. DRM (SAMPLE-AES, Widevine) is refused |
+| DASH video + audio merge | Adapted | Android MediaMuxer (MP4 or WebM); fails only for codec pairs Android cannot mux |
+| YouTube download through yt-dlp | Adapted | yt-dlp cannot run on Android; Shunno asks YouTube's player API itself (VISIONOS client, no cipher or PO token as of Nov 2026) and merges with MediaMuxer. "Best quality" and "Audio" rows work; "Audio as FLAC" saves the original audio (no FFmpeg). Breaks when YouTube changes clients; fixed by an app update. Pausing a YouTube or DASH job restarts that file from zero on resume (single HTTP files resume per segment) |
+| FFmpeg and yt-dlp installers | Not possible | Same reason; hidden by the adapter |
+| Engine native downloads (takeover off) | Adapted | Android DownloadManager |
+| Files generated inside a page (blob:) | Not yet | Planned: page side transfer through the message channel |
+
+## Other
+
+| Feature | Status | Android |
+| :--- | :--- | :--- |
+| Import from installed browsers | Not possible | Android apps cannot read other apps' data. Import accepts Shunno TXT and the HTML bookmark files Chrome, Edge and Firefox export |
+| Export bookmarks | Same | |
+| Auto update | Adapted | Latest GitHub release APK, installed only if signed with the same key; Android shows its install screen |
