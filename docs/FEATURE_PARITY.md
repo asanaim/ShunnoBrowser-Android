@@ -42,6 +42,7 @@ Windows behaviour is reproduced. **Adapted** means Android needs a different mec
 | Dark mode (UI and prefers-color-scheme) | Same | |
 | Darken all sites | Same | Algorithmic darkening (needs a recent WebView) |
 | Set as default browser | Same | Android default browser request |
+| Picture-in-Picture | Adapted | Android PiP; the page video fills the PiP window (no web PiP API in WebView); auto PiP on the home gesture on Android 12+ |
 | Background play | Same | Playing tabs stay attached when switched away; media playback foreground service with lock screen controls when the app is in the background |
 | Picture-in-Picture button, auto PiP on leaving | Adapted | Android PiP of the full screen video (WebView has no web PiP) |
 | Playback speed | Same | |

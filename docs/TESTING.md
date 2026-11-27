@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | JVM `core` tests | 29 | URL handling, HTTPS-Only, sanitizer, filter engine (incl. generic hiding, cache integrity, real list benchmark), filenames, download engine against a local HTTP server, fuzzing |
 | JVM `HostLogicTest` | 8 | Windows `sanitize_url` rules, LAN guard, wildcard batches, categories, user script @match, update version order, password origins, speed limiter accuracy, site flag order |
-| UI tests (`tests/ui`, Chromium) | 43 checks | The Windows toolbar with the Android adapter: no script errors at phone, dark and tablet sizes; tablet portrait and landscape, Chromebook 1366x768 and a 600 px window, 1920x1080: no overflow, address field usable, toolbar height reported; YouTube quality rows in the Streams panel send the spec URL; viewport; desktop controls hidden; `window.ipc` cannot be replaced; drawers, address field, shortcuts and permission prompt send the right commands; the page script with the Android shim: token on every message, class and id report, host CSS applied, channel not replaceable, mute |
+| UI tests (`tests/ui`, Chromium) | 49 checks | Tap over a video shows the download pill, tap elsewhere does not; PiP button reaches the host; request helper only on YouTube; Diagnostics card; The Windows toolbar with the Android adapter: no script errors at phone, dark and tablet sizes; tablet portrait and landscape, Chromebook 1366x768 and a 600 px window, 1920x1080: no overflow, address field usable, toolbar height reported; YouTube quality rows in the Streams panel send the spec URL; viewport; desktop controls hidden; `window.ipc` cannot be replaced; drawers, address field, shortcuts and permission prompt send the right commands; the page script with the Android shim: token on every message, class and id report, host CSS applied, channel not replaceable, mute |
 
 Last run 2026-11-27: 37 of 37 JVM tests, 21 of 21 UI checks, lint 0 errors.
 
@@ -28,6 +28,12 @@ Record device, Android and WebView versions.
 - [ ] YouTube download: pill lists qualities; 1080p MP4 and a 1440p/2160p WebM merge and play in the gallery; Opus and AAC audio play; pause, kill app, resume (fresh URLs); pasted youtu.be link; age restricted video shows YouTube's reason.
 - [ ] Background play: play a YouTube video, switch tab: audio continues; switch back: video in sync; home button and screen off: continues; lock screen pause and play; Close stops it; Background Play off: pauses.
 - [ ] Long press a link: menu; open in new tab stays in the background.
+- [ ] PiP: pill PiP button, toolbar PiP, home gesture while a video plays (Android 12+): video fills the PiP window; closing PiP restores the page.
+- [ ] Mobile Site off on a site: desktop layout loads once, no flicker; on again: mobile layout.
+- [ ] Tap a video on a video site: download pill; floating download button lists streams; HLS stream saves as MP4 with sound.
+- [ ] Vimeo: a non DRM video downloads with sound; a DRM video says it is protected.
+- [ ] Bing result to utorrent.com and bittorrent.com: no restart; if the page engine crashes, only that tab shows "This page stopped working".
+- [ ] Settings, Diagnostics, Share: report lists device, WebView version, recent errors.
 - [ ] `http://neverssl.com`: HTTPS warning and continue; `https://expired.badssl.com`: no bypass.
 - [ ] Airplane mode: offline page; network back: page reloads.
 - [ ] Large download with 16 connections: segment bar, pause, kill app, resume, open, SHA-256 shown.

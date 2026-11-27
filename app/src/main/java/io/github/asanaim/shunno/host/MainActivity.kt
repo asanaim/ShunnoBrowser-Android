@@ -61,6 +61,8 @@ import io.github.asanaim.shunno.core.Hosts
 import io.github.asanaim.shunno.core.HttpsPolicy
 import io.github.asanaim.shunno.core.download.FileNames
 import io.github.asanaim.shunno.core.youtube.YouTube
+import io.github.asanaim.shunno.core.media.Hls
+import io.github.asanaim.shunno.core.media.Vimeo
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -150,7 +152,10 @@ open class MainActivity : Activity() {
         registerNetwork()
         registerBack()
         ui.postDelayed(::archiveTick, ARCHIVE_TICK_MS)
+        if (isPrimary && Diag.takeCrashNotice()) toast("Shunno closed unexpectedly last time. To report it: Settings, Diagnostics, Share.")
     }
+
+    private fun toast(text: String) = android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -183,7 +188,7 @@ open class MainActivity : Activity() {
         val host = t.pageHost ?: Hosts.hostOf(t.url) ?: ""
         val title = if (t.incognito) "Private tab" else t.title
         when {
-            t.playingAudio -> {
+            t.playingAudio && t.audible -> {
                 mediaTab = t
                 MediaService.update(this, this, ::mediaControl, title, if (t.incognito) "" else host, true)
             }
@@ -238,7 +243,21 @@ open class MainActivity : Activity() {
         pageArea = FrameLayout(this)
         peekBox = FrameLayout(this).apply { visibility = View.GONE; elevation = dp(8).toFloat() }
         fsBox = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()); visibility = View.GONE }
-        chrome = WebView(this).apply {
+        chrome = createChrome()
+        root.addView(pageArea, FrameLayout.LayoutParams(-1, -1))
+        root.addView(peekBox, FrameLayout.LayoutParams(-1, -1))
+        fab = buildFab()
+        root.addView(fab, FrameLayout.LayoutParams(dp(52), dp(52), android.view.Gravity.BOTTOM or android.view.Gravity.END).apply { setMargins(0, 0, dp(18), dp(28)) })
+        root.addView(chrome, FrameLayout.LayoutParams(-1, dp(chromeBarDp)))
+        root.addView(fsBox, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        applyTheme()
+        chrome.loadUrl("$CHROME_ORIGIN/assets/windows/chrome.html")
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
+    private fun createChrome(): WebView {
+        val c = WebView(this).apply {
             setBackgroundColor(0)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
@@ -266,24 +285,35 @@ open class MainActivity : Activity() {
                 }
 
                 override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                    // The toolbar's renderer died: rebuild the activity's views; tabs are restored from the session.
-                    saveSession()
-                    recreate()
+                    // All WebViews of the app share one renderer process: a page that kills it takes the
+                    // toolbar down too. Only the toolbar is rebuilt (recreating the activity reopened the
+                    // same page, which crashed again: a restart loop).
+                    Diag.log("renderer", "toolbar renderer gone (${if (detail.didCrash()) "crash" else "system"})")
+                    ui.post(::rebuildChrome)
                     return true
                 }
             }
         }
-        WebViewCompat.addDocumentStartJavaScript(chrome, assetText("android/adapter.js"), setOf(CHROME_ORIGIN))
-        WebViewCompat.addWebMessageListener(chrome, "shunnoUi", setOf(CHROME_ORIGIN)) { _, message, origin, isMainFrame, _ ->
+        WebViewCompat.addDocumentStartJavaScript(c, assetText("android/adapter.js"), setOf(CHROME_ORIGIN))
+        WebViewCompat.addWebMessageListener(c, "shunnoUi", setOf(CHROME_ORIGIN)) { _, message, origin, isMainFrame, _ ->
             if (isMainFrame && origin.toString() == CHROME_ORIGIN) message.data?.let(::onChromeMessage)
         }
-        root.addView(pageArea, FrameLayout.LayoutParams(-1, -1))
-        root.addView(peekBox, FrameLayout.LayoutParams(-1, -1))
-        root.addView(chrome, FrameLayout.LayoutParams(-1, dp(chromeBarDp)))
-        root.addView(fsBox, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
-        applyTheme()
+        return c
+    }
+
+    /** The toolbar's renderer died (shared with the pages): a new toolbar, same tabs. */
+    private fun rebuildChrome() {
+        val old = chrome
+        val idx = root.indexOfChild(old)
+        val lp = old.layoutParams
+        root.removeView(old)
+        runCatching { old.destroy() }
+        chromeReady = false
+        lastJson = ""
+        chrome = createChrome()
+        root.addView(chrome, idx.coerceAtLeast(0), lp)
         chrome.loadUrl("$CHROME_ORIGIN/assets/windows/chrome.html")
+        layoutViews()
     }
 
     private val assetCache = HashMap<String, String>()
@@ -322,7 +352,7 @@ open class MainActivity : Activity() {
         val split = splitTab?.takeIf { it != active && it in tabs.indices }
         val home = split == null && (t == null || t.isHome)
         val overlay = drawerOpen || engineMenuOpen || paletteOpen || sheetOpen || peek != null
-        val bar = if (isFullscreen) 0 else dp(chromeBarDp)
+        val bar = if (isFullscreen || inPip) 0 else dp(chromeBarDp)
         val chromeH = when {
             isFullscreen && !home -> 0
             overlay || home -> ViewGroup.LayoutParams.MATCH_PARENT
@@ -343,9 +373,10 @@ open class MainActivity : Activity() {
         }
         val wanted = buildList {
             if (!home && t != null) add(ensureWebView(t))
-            if (split != null) add(ensureWebView(tabs[split]))
+            if (split != null && !inPip) add(ensureWebView(tabs[split]))
         }
         showPages(wanted)
+        updateFab()
         peek?.let { p ->
             peekBox.visibility = View.VISIBLE
             val wv = p.webView ?: return@let
@@ -367,7 +398,7 @@ open class MainActivity : Activity() {
         // Background tabs that are playing stay attached (a detached WebView is a hidden page and its
         // media pauses) behind the visible page at alpha 0, which Android's renderer skips drawing.
         // Views are moved only when their container changes: even a brief detach can pause media.
-        val keep = if (g.backgroundMediaPlay) tabs.mapNotNull { tb -> tb.webView?.takeIf { tb.playingAudio && it !in views } }.take(MAX_KEPT_PLAYING) else emptyList()
+        val keep = if (g.backgroundMediaPlay) tabs.mapNotNull { tb -> tb.webView?.takeIf { tb.playingAudio && tb.audible && it !in views } }.take(MAX_KEPT_PLAYING) else emptyList()
         if (views == shownPages && keep == keptPages) return
         val single = views.singleOrNull()
         for (i in pageArea.childCount - 1 downTo 0) {
@@ -426,6 +457,7 @@ open class MainActivity : Activity() {
     }
 
     private fun render() {
+        updateFab()
         if (!chromeReady || isFinishing) return
         val json = snapshot().toString()
         if (json == lastJson) return
@@ -547,7 +579,8 @@ open class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
     private fun createWebView(t: PageTab): WebView {
         val themed = ContextThemeWrapper(this, if (isDark()) R.style.Theme_Shunno_WebDark else R.style.Theme_Shunno_WebLight)
-        val wv = PageWebView(themed) { g.backgroundMediaPlay && t.playingAudio }
+        val wv = PageWebView(themed)
+        wv.keepAlive = { g.backgroundMediaPlay && t.playingAudio && t.audible }
         if (t.incognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(wv, PRIVATE_PROFILE)
         val s = wv.settings
         s.javaScriptEnabled = true
@@ -570,20 +603,42 @@ open class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !g.strictTracking)
         wv.webViewClient = PageClient(this, t)
         wv.webChromeClient = PageChrome(this, t)
-        WebViewCompat.addWebMessageListener(wv, "shunnoNative", setOf("*")) { _, message, _, isMainFrame, _ ->
-            // Frames get the channel object too, but only the top frame is listened to (as on Windows).
+        WebViewCompat.addWebMessageListener(wv, "shunnoNative", setOf("*")) { _, message, sourceOrigin, isMainFrame, _ ->
+            // Frames get the channel object too, but only the top frame is listened to (as on Windows),
+            // except Vimeo's own player frame handing over its config.
             val data = message.data ?: return@addWebMessageListener
-            if (!isMainFrame) return@addWebMessageListener
             val prefix = app.ipcToken + "|"
-            if (data.startsWith(prefix)) onPageMessage(t, data.substring(prefix.length))
+            if (!data.startsWith(prefix)) return@addWebMessageListener
+            val msg = data.substring(prefix.length)
+            if (!isMainFrame) {
+                if (sourceOrigin.toString() == "https://player.vimeo.com" && msg.startsWith("VIMEO_CONFIG:")) safely("vimeo") { onVimeoConfig(t, msg.substringAfter(':')) }
+                return@addWebMessageListener
+            }
+            safely("page ${msg.substringBefore(':').take(20)}") { onPageMessage(t, msg) }
         }
         t.scripts.forEach { it.remove() }
         t.scripts = arrayListOf(
-            WebViewCompat.addDocumentStartJavaScript(wv, assetText("android/page_shim.js") + "\n" + contentScript(), setOf("*")),
+            WebViewCompat.addDocumentStartJavaScript(wv, pageShim() + "\n" + contentScript(), setOf("*")),
         )
         wv.setDownloadListener { url, ua, cd, mime, len -> onEngineDownload(t, url, ua, cd, mime, len) }
         wv.setOnCreateContextMenuListener { menu, _, _ -> pageContextMenu(t, wv, menu) }
         return wv
+    }
+
+    private fun pageShim(): String = assetText("android/page_shim.js")
+        .replace("__SHUNNO_IPC_TOKEN__", app.ipcToken)
+        .replace("__SHUNNO_NET_FN__", netFn)
+
+    /** Random per window: the page cannot guess the request helper's name before the shim defines it. */
+    private val netFn = "__shunnoNet" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+
+    /** A failing command or page message is logged, never allowed to close the app. */
+    private inline fun safely(area: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            Diag.error(area, e)
+        }
     }
 
     /** Windows `build_content_init_script`. */
@@ -751,12 +806,18 @@ open class MainActivity : Activity() {
         s.javaScriptEnabled = p.jsEnabled
         s.loadsImagesAutomatically = p.imagesEnabled
         s.blockNetworkImage = !p.imagesEnabled
-        val desktop = !p.mobileUa
-        s.userAgentString = null
-        if (desktop) {
-            val chromeVer = Regex("Chrome/([\\d.]+)").find(s.userAgentString)?.groupValues?.get(1) ?: "130.0.0.0"
-            s.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVer Safari/537.36"
-        }
+        // Assign only when it changes: WebView restarts a load whenever the user agent changes, and this
+        // runs on every navigation and page start (setting it twice per start was an endless reload loop).
+        val wanted = if (p.mobileUa) null else desktopUa
+        if (s.userAgentString != (wanted ?: defaultUa)) s.userAgentString = wanted
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = !p.mobileUa
+    }
+
+    private val defaultUa: String by lazy { WebSettings.getDefaultUserAgent(this) }
+    private val desktopUa: String by lazy {
+        val chromeVer = Regex("Chrome/([\\d.]+)").find(defaultUa)?.groupValues?.get(1) ?: "142.0.0.0"
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVer Safari/537.36"
     }
 
     private fun showInternal(t: PageTab, forUrl: String, html: String) {
@@ -847,8 +908,13 @@ open class MainActivity : Activity() {
         t.webView?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
         t.webView = null
         t.savedState = null
+        t.playingAudio = false
         shownPages = emptyList()
-        if (tabs.indexOf(t) == active) layoutViews()
+        keptPages = emptyList()
+        if (t === mediaTab) stopMedia()
+        // No automatic reload: the page that crashed would crash again.
+        val i = tabs.indexOf(t)
+        if (i == active || i == splitTab) ui.post { showInternal(t, t.url, Support.crashPage(t.url)); layoutViews() }
     }
 
     fun onAdBlocked(t: PageTab) {
@@ -908,7 +974,7 @@ open class MainActivity : Activity() {
 
     private fun resolveYt(t: PageTab, id: String, visitor: String?, then: ((YtEntry) -> Unit)?) {
         app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val r = runCatching { YouTubeResolver.resolve(id, visitor, fresh = false, incognito = t.incognito) }
+            val r = runCatching { YouTubeResolver.resolve(id, visitor, fresh = false, incognito = t.incognito, page = pageTransport(t)) }
             ui.post {
                 r.onSuccess { p ->
                     val e = YtEntry(id, p.title, YouTube.options(p))
@@ -918,9 +984,12 @@ open class MainActivity : Activity() {
                     }
                     then?.invoke(e)
                 }.onFailure { err ->
+                    Diag.log("youtube", "$id resolve failed: ${err.javaClass.simpleName}: ${err.message}")
                     if (then != null) {
-                        menuNote = err.message ?: "YouTube download failed."
-                        requestRender()
+                        val m = (err as? YouTube.UnavailableException)?.message ?: "Could not read this YouTube video (${err.message ?: err.javaClass.simpleName}). Check the connection and try again."
+                        menuNote = m
+                        app.downloads.addFailed("YouTube $id", YouTube.specUrl(id, "0"), m)
+                        openDownloads()
                     }
                 }
             }
@@ -980,13 +1049,172 @@ open class MainActivity : Activity() {
         }
         if (o == null) {
             menuNote = "YouTube offered no downloadable formats for this video."
-            requestRender()
+            app.downloads.addFailed(e.title, YouTube.specUrl(e.id, "0"), menuNote)
+            openDownloads()
             return
         }
         if (via == "page-flac") menuNote = "FLAC conversion needs FFmpeg, which Android cannot run. Saved the original audio track instead (no quality loss, no conversion)."
         askNotificationPermission()
         app.downloads.enqueue(YouTube.specUrl(e.id, o.itags.joinToString("+")), threads, "https://www.youtube.com/", cookiesFor(t), "CHECK", delay, t.incognito, YouTube.fileName(e.title, o), null)
         openDownloads()
+    }
+
+    // ---- Page transport for the YouTube resolver ----------------------------------------------
+    private val netWaits = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<Pair<Int, String>>>()
+
+    /** Runs on a background thread; the request itself is made by the YouTube page (see page_shim.js). */
+    private fun pageTransport(t: PageTab): YouTubeResolver.PageTransport? {
+        if (Hosts.hostOf(t.url)?.let { it == "youtube.com" || it.endsWith(".youtube.com") } != true) return null
+        return YouTubeResolver.PageTransport { path, body, headers ->
+            val id = java.util.UUID.randomUUID().toString()
+            val f = java.util.concurrent.CompletableFuture<Pair<Int, String>>()
+            netWaits[id] = f
+            val js = "window.$netFn && window.$netFn(${JSONObject.quote(id)}, ${JSONObject.quote(path)}, ${JSONObject.quote(body)}, ${JSONObject(headers.toMap())})"
+            ui.post { t.webView?.evaluateJavascript(js, null) ?: f.complete(null) }
+            try {
+                f.get(15, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                null
+            } finally {
+                netWaits.remove(id)
+            }
+        }
+    }
+
+    // ---- Vimeo ---------------------------------------------------------------------------------
+    private class VmOption(val label: String, val url: String, val mime: String?, val height: Int)
+    private class VmEntry(val id: String, val title: String, val options: List<VmOption>, val error: String?)
+    private val vimeoCache = HashMap<Long, VmEntry>()
+
+    /** The player config the page loaded: progressive MP4 files, or HLS qualities; DRM is reported. */
+    private fun onVimeoConfig(t: PageTab, json: String) {
+        val cfg = runCatching { Vimeo.parseConfig(json) }.getOrElse { Diag.error("vimeo", it); return }
+        if (vimeoCache[t.id]?.id == cfg.id && vimeoCache[t.id]?.options?.isNotEmpty() == true) return
+        app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val entry = try {
+                val opts = ArrayList<VmOption>()
+                cfg.progressive.forEach { opts += VmOption("${it.label} MP4", it.url, "video/mp4", it.height) }
+                var error: String? = null
+                if (opts.isEmpty() && cfg.hls != null) {
+                    val master = httpText(cfg.hls, "https://vimeo.com/")
+                    val m = if (Hls.isMaster(master)) Hls.parseMaster(cfg.hls, master) else null
+                    val first = m?.let { Hls.pick(it, null) }
+                    // A DRM stream is refused here, before anything is downloaded.
+                    try {
+                        first?.let { Hls.parseMedia(it.uri, httpText(it.uri, "https://vimeo.com/")) }
+                        m?.variants?.map { it.height }?.distinct()?.sortedDescending()?.forEach { h ->
+                            opts += VmOption(if (h > 0) "${h}p MP4" else "Best MP4", Hls.withHeight(cfg.hls, h.takeIf { it > 0 }), "application/vnd.apple.mpegurl", h)
+                        }
+                    } catch (e: Hls.DrmException) {
+                        error = e.message
+                    }
+                } else if (opts.isEmpty()) {
+                    error = if (cfg.drm) Hls.DRM_MESSAGE else "Vimeo offered no downloadable stream for this video."
+                }
+                Diag.log("vimeo", "${cfg.id}: ${opts.size} options${error?.let { ", $it" } ?: ""}")
+                VmEntry(cfg.id, cfg.title, opts, error)
+            } catch (e: Exception) {
+                Diag.error("vimeo", e)
+                VmEntry(cfg.id, cfg.title, emptyList(), "Could not read this Vimeo video (${e.message}).")
+            }
+            ui.post {
+                vimeoCache[t.id] = entry
+                for (o in entry.options.asReversed()) {
+                    val payload = JSONObject().put("url", o.url).put("ext", ".MP4").put("name", o.label).put("size_label", "Vimeo")
+                    t.webView?.evaluateJavascript("if (window.__shunnoOnNativeStream) window.__shunnoOnNativeStream($payload);", null)
+                    if (t === activeTab && streams.none { it.optString("url") == o.url }) streams.add(0, JSONObject().put("url", o.url).put("name", "${o.label} · ${entry.title}").put("size_label", "Vimeo"))
+                }
+                requestRender()
+            }
+        }
+    }
+
+    private fun isVimeoPage(t: PageTab) = Vimeo.videoId(t.url) != null || Hosts.hostOf(t.url)?.let { it == "vimeo.com" || it.endsWith(".vimeo.com") } == true
+
+    /** Vimeo page rows ("This video", "Audio") and pasted Vimeo links. Returns true when handled. */
+    private fun vimeoRoute(t: PageTab, url: String, via: String, threads: Int): Boolean {
+        val pageRow = via.startsWith("page") && isVimeoPage(t)
+        val pasted = Vimeo.videoId(url)
+        // The player's own stream requests (not thumbnails or other files on vimeocdn.com).
+        val path = url.substringBefore('?').lowercase()
+        val streamLike = path.endsWith(".m3u8") || path.endsWith(".m4s") || path.endsWith(".mp4") || path.contains("/playlist") || path.contains("/range/")
+        val vimeoCdn = streamLike && Hosts.hostOf(url)?.endsWith("vimeocdn.com") == true && isVimeoPage(t) && vimeoCache[t.id]?.options?.none { it.url == url } != false
+        if (!pageRow && pasted == null && !vimeoCdn) return false
+        val e = vimeoCache[t.id]
+        when {
+            e != null && (pasted == null || pasted == e.id) -> {
+                val o = e.options.firstOrNull()
+                if (o == null) {
+                    app.downloads.addFailed(e.title, url, e.error ?: "Vimeo offered no downloadable stream for this video.")
+                } else {
+                    askNotificationPermission()
+                    app.downloads.enqueue(o.url, threads, "https://vimeo.com/", cookiesFor(t), "CHECK", null, t.incognito, "${e.title} (${o.label.replace(' ', '_')}).mp4", o.mime, true)
+                }
+                openDownloads()
+            }
+            pasted != null && Vimeo.videoId(t.url) != pasted -> {
+                app.downloads.addFailed("Vimeo $pasted", url, "Open this Vimeo video in Shunno and start it, then use its download button (Vimeo only gives the video to its own page).")
+                openDownloads()
+            }
+            else -> toast("Start the video once so Shunno can read it, then tap download again.")
+        }
+        return true
+    }
+
+    private fun httpText(url: String, referer: String): String {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        try {
+            c.connectTimeout = 15_000
+            c.readTimeout = 20_000
+            app.downloads.userAgent?.let { c.setRequestProperty("User-Agent", it) }
+            c.setRequestProperty("Referer", referer)
+            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
+            return c.inputStream.use { it.readBytes().take(4 * 1024 * 1024).toByteArray() }.toString(Charsets.UTF_8)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Streams panel rows: files and media, and video pages Shunno can resolve; not every link on the page. */
+    private fun looksDownloadable(u: String): Boolean {
+        if (YouTube.videoId(u) != null || Vimeo.videoId(u) != null) return true
+        val ext = FileNames.extensionOf(u.substringBefore('#').substringBefore('?').substringAfterLast('/')) ?: return false
+        return ext in DOWNLOADABLE_EXT
+    }
+
+    // ---- Floating download button (touch has no hover to show the page's download pill) -----
+    private lateinit var fab: TextView
+
+    private fun buildFab(): TextView = TextView(this).apply {
+        text = "↓"
+        textSize = 22f
+        gravity = android.view.Gravity.CENTER
+        setTextColor(0xFFFFFFFF.toInt())
+        contentDescription = "Download video or file from this page"
+        background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xFF0A84FF.toInt()) }
+        elevation = dp(6).toFloat()
+        visibility = View.GONE
+        setOnClickListener { onFab() }
+    }
+
+    private fun onFab() {
+        val t = activeTab ?: return
+        if (YouTube.videoId(t.url) != null && ytCache[t.id]?.id != YouTube.videoId(t.url)) youtubeFor(t, { _ -> requestRender() })
+        drawerOpen = true
+        layoutViews()
+        evalChrome("if (window.openDrawer) window.openDrawer('streams'); else toggleDrawer('streams');")
+        if (streams.isEmpty() && YouTube.videoId(t.url) == null) send("GRAB_PAGE_LINKS")
+        requestRender()
+    }
+
+    private fun send(cmd: String) = onChromeMessage(cmd)
+
+    private fun updateFab() {
+        if (!::fab.isInitialized) return
+        val t = activeTab
+        val overlay = drawerOpen || engineMenuOpen || paletteOpen || sheetOpen || peek != null
+        val media = t != null && !t.isHome && (streams.isNotEmpty() || t.playingVideo || YouTube.videoId(t.url) != null || Vimeo.videoId(t.url) != null)
+        fab.visibility = if (media && !overlay && !isFullscreen && !inPip && customView == null) View.VISIBLE else View.GONE
     }
 
     private fun openDownloads() {
@@ -1014,7 +1242,27 @@ open class MainActivity : Activity() {
             msg.startsWith("READER_STATE:") -> t.readerActive = msg.endsWith("1")
             msg.startsWith("AUDIO_STATE:") -> {
                 t.playingAudio = msg.endsWith("1")
-                onAudioState(t)
+                if (!t.playingAudio) {
+                    t.audible = false
+                    t.playingVideo = false
+                    onAudioState(t)
+                    updateAutoPip()
+                } else {
+                    // Muted autoplay clips do not count: no notification and no background play for them.
+                    t.webView?.evaluateJavascript(MEDIA_PROBE_JS) { r ->
+                        val o = runCatching { JSONObject(JSONArray("[$r]").getString(0)) }.getOrNull()
+                        t.audible = o?.optBoolean("a") == true
+                        t.playingVideo = o?.optBoolean("v") == true
+                        if (t.playingVideo) t.videoRatio = Rational(o!!.optInt("w", 16).coerceAtLeast(1), o.optInt("h", 9).coerceAtLeast(1))
+                        onAudioState(t)
+                        updateAutoPip()
+                        requestRender()
+                    }
+                }
+            }
+            msg.startsWith("PIP_REQ:") -> if (msg.endsWith("none")) toast("No video on this page.") else startPip(fromPage = true)
+            msg.startsWith("NET:") -> msg.substringAfter(':').split('|', limit = 3).takeIf { it.size == 3 }?.let { (id, code, body) ->
+                netWaits.remove(id)?.complete((code.toIntOrNull() ?: 0) to body)
             }
             msg.startsWith("PROBE_STREAM:") -> json(msg)?.let { v ->
                 val target = v.optString("url")
@@ -1023,9 +1271,9 @@ open class MainActivity : Activity() {
             msg.startsWith("FLOAT_DL:") -> json(msg)?.let { v ->
                 val url = v.optString("url")
                 val via = v.optString("via")
-                if (Hosts.isHttpUrl(url) && Support.pageMayTarget(pageUrl, url) && !youtubeRoute(t, url, via, v.optInt("threads", g.defaultThreads))) {
+                if (Hosts.isHttpUrl(url) && Support.pageMayTarget(pageUrl, url) && !youtubeRoute(t, url, via, v.optInt("threads", g.defaultThreads)) && !vimeoRoute(t, url, via, v.optInt("threads", g.defaultThreads))) {
                     val routed = when (via) { "page" -> "ytdlp:$url"; "page-audio" -> "ytdlp-audio:$url"; "page-flac" -> "ytdlp-flac:$url"; else -> url }
-                    enqueueFor(t, routed, v.optInt("threads", g.defaultThreads), "CHECK", null, openDrawer = true)
+                    enqueueFor(t, routed, v.optInt("threads", g.defaultThreads), "CHECK", null, openDrawer = true, expectFile = true)
                 }
             }
             msg.startsWith("KEY:") -> when (val k = msg.substringAfter(':')) {
@@ -1051,7 +1299,7 @@ open class MainActivity : Activity() {
                     for (i in a.length() - 1 downTo 0) {
                         val it = a.optJSONObject(i) ?: continue
                         val u = it.optString("url")
-                        if (Hosts.isHttpUrl(u) && Support.pageMayTarget(pageUrl, u) && !isYtChunk(t, u) && streams.none { s -> s.optString("url") == u }) {
+                        if (Hosts.isHttpUrl(u) && Support.pageMayTarget(pageUrl, u) && !isYtChunk(t, u) && looksDownloadable(u) && streams.none { s -> s.optString("url") == u }) {
                             streams.add(0, JSONObject().put("url", u).put("name", it.optString("name", "Media Stream")).put("size_label", "Probing..."))
                             probeStream(t, u)
                         }
@@ -1157,7 +1405,9 @@ open class MainActivity : Activity() {
 
     private fun arg(cmd: String) = cmd.substringAfter(':')
 
-    private fun onChromeMessage(cmd: String) {
+    private fun onChromeMessage(cmd: String) = safely("ui ${cmd.substringBefore(':').take(24)}") { handleChromeMessage(cmd) }
+
+    private fun handleChromeMessage(cmd: String) {
         val t = activeTab
         when {
             cmd.startsWith("CHROME_H:") -> {
@@ -1507,7 +1757,7 @@ open class MainActivity : Activity() {
             cmd.startsWith("ENQUEUE_SCHED:") -> arg(cmd).split('|', limit = 3).takeIf { it.size == 3 }?.let { (th, delay, urls) ->
                 val d = delay.toLongOrNull()?.takeIf { it > 0 }
                 urls.lines().map { it.trim() }.filter { it.isNotEmpty() }.flatMap { DlTask.expandWildcard(it) ?: listOf(it) }
-                    .forEach { enqueueFor(t, it, th.toIntOrNull() ?: 16, "CHECK", d, openDrawer = false) }
+                    .forEach { enqueueFor(t, it, th.toIntOrNull() ?: 16, "CHECK", d, openDrawer = false, expectFile = true) }
             }
             cmd.startsWith("SET_SPEED_LIMIT:") -> arg(cmd).toLongOrNull()?.let { g.speedLimitBps = it.coerceAtLeast(0); app.downloads.setSpeedLimit(g.speedLimitBps); app.store.saveGlobal() }
             cmd.startsWith("MUX_DASH:") -> arg(cmd).split('|', limit = 2).takeIf { it.size == 2 }?.let { (v, a) ->
@@ -1515,7 +1765,7 @@ open class MainActivity : Activity() {
             }
             cmd.startsWith("ENQUEUE_DL:") -> arg(cmd).split('|', limit = 2).takeIf { it.size == 2 }?.let { (th, urls) ->
                 urls.lines().map { it.trim() }.filter { it.isNotEmpty() }.flatMap { DlTask.expandWildcard(it) ?: listOf(it) }
-                    .forEach { enqueueFor(t, it, th.toIntOrNull() ?: 16, "CHECK", null, openDrawer = false) }
+                    .forEach { enqueueFor(t, it, th.toIntOrNull() ?: 16, "CHECK", null, openDrawer = false, expectFile = true) }
             }
             cmd.startsWith("DL_PAUSE:") -> arg(cmd).toLongOrNull()?.let(app.downloads::pause)
             cmd.startsWith("DL_RESUME:") -> arg(cmd).toLongOrNull()?.let { app.downloads.resumeOrRestart(it, null) }
@@ -1530,6 +1780,8 @@ open class MainActivity : Activity() {
             cmd.startsWith("DL_SHOW:") -> openDownloadsApp()
             cmd == "TOGGLE_FULLSCREEN" -> toggleFullscreen()
             cmd == "TRIGGER_PIP" -> startPip()
+            cmd == "ANDROID_DIAG" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "Shunno diagnostics").putExtra(Intent.EXTRA_TEXT, Diag.report(this)), "Share diagnostics"))
             cmd == "BACK" -> goBack()
             cmd == "FORWARD" -> t?.webView?.takeIf { it.canGoForward() }?.goForward()
             cmd == "RELOAD" -> t?.let { tb ->
@@ -1652,10 +1904,18 @@ open class MainActivity : Activity() {
 
     private fun cookiesFor(t: PageTab?): CookieManager = if (t?.incognito == true) privateCookies() ?: CookieManager.getInstance() else CookieManager.getInstance()
 
-    private fun enqueueFor(t: PageTab?, url: String, threads: Int, dup: String, delay: Long?, openDrawer: Boolean, name: String? = null, mime: String? = null) {
+    private fun enqueueFor(
+        t: PageTab?, url: String, threads: Int, dup: String, delay: Long?, openDrawer: Boolean,
+        name: String? = null, mime: String? = null, expectFile: Boolean = false,
+    ) {
         if (t != null && youtubeRoute(t, url, "", threads, dup, delay)) return
+        if (t != null && vimeoRoute(t, url, "", threads)) return
         askNotificationPermission()
-        app.downloads.enqueue(url, threads, t?.url?.takeIf { Hosts.isHttpUrl(it) }, cookiesFor(t), dup, delay, t?.incognito == true, name, mime)
+        val vm = t?.let { tb -> vimeoCache[tb.id]?.options?.firstOrNull { it.url == url }?.let { o -> vimeoCache[tb.id]!!.title to o } }
+        app.downloads.enqueue(
+            url, threads, t?.url?.takeIf { Hosts.isHttpUrl(it) }, cookiesFor(t), dup, delay, t?.incognito == true,
+            name ?: vm?.let { (title, o) -> "$title (${o.label.replace(' ', '_')}).mp4" }, mime ?: vm?.second?.mime, expectFile,
+        )
         if (openDrawer) {
             drawerOpen = true
             layoutViews()
@@ -1854,8 +2114,9 @@ open class MainActivity : Activity() {
         root.requestApplyInsets()
         if (pipPending) {
             pipPending = false
-            enterPip()
+            enterPip(activeTab?.videoRatio)
         }
+        updateAutoPip()
     }
 
     fun hideCustomView() {
@@ -1864,40 +2125,87 @@ open class MainActivity : Activity() {
         customView = null
         customCallback?.onCustomViewHidden()
         customCallback = null
+        updateAutoPip()
         if (!isFullscreen) SystemBars.show(window)
         root.requestApplyInsets()
     }
 
+    // ---- Picture-in-Picture ------------------------------------------------------------------
+    // WebView has no web Picture-in-Picture API. Two routes into Android PiP:
+    // 1. A tap on the page's PiP button: the shim makes the video full screen (allowed after a tap);
+    //    the window then shrinks around Chromium's full screen player.
+    // 2. Toolbar button, auto PiP on leaving the app: no tap inside the page, so full screen is not
+    //    allowed. The video is styled to fill the page instead, and the window shrinks around it.
     private var pipPending = false
+    private var inPip = false
 
-    /** TRIGGER_PIP: Android WebView has no web Picture-in-Picture, so the video goes full screen and the window shrinks. */
-    private fun startPip() {
+    private fun startPip(fromPage: Boolean = false) {
+        val t = activeTab ?: return
         if (customView != null) {
-            enterPip()
+            enterPip(t.videoRatio)
             return
         }
-        pipPending = true
-        activeTab?.webView?.evaluateJavascript(
-            "(function(){var v=[...document.querySelectorAll('video')].sort((a,b)=>(b.videoWidth*b.videoHeight)-(a.videoWidth*a.videoHeight))[0];" +
-                "if(v){if(v.paused)v.play();(v.requestFullscreen||v.webkitRequestFullscreen).call(v);}})()",
-            null,
-        )
-        ui.postDelayed({ pipPending = false }, 3000)
+        if (fromPage) {
+            pipPending = true
+            ui.postDelayed({ if (pipPending) { pipPending = false; pipWithPageStyle(t) } }, 700)
+            return
+        }
+        pipWithPageStyle(t)
     }
 
-    private fun enterPip() {
-        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+    private fun pipWithPageStyle(t: PageTab) {
+        val wv = t.webView ?: return
+        wv.evaluateJavascript(PIP_ON_JS) { r ->
+            val wh = r?.trim('"')?.split(',')?.mapNotNull { it.toIntOrNull() }
+            if (wh == null || wh.size != 2) {
+                toast("No video on this page.")
+                return@evaluateJavascript
+            }
+            t.videoRatio = Rational(wh[0].coerceAtLeast(1), wh[1].coerceAtLeast(1))
+            enterPip(t.videoRatio)
+        }
+    }
+
+    private fun pipParams(ratio: Rational?): PictureInPictureParams.Builder {
+        val r = ratio?.takeIf { it.toFloat() in 0.42f..2.38f } ?: Rational(16, 9)
+        return PictureInPictureParams.Builder().setAspectRatio(r)
+    }
+
+    private fun enterPip(ratio: Rational?) {
+        try {
+            enterPictureInPictureMode(pipParams(ratio).build())
+        } catch (e: Exception) {
+            Diag.error("pip", e)
+            toast("Picture-in-Picture is turned off for Shunno in Android settings.")
+        }
+    }
+
+    /** Android 12+: the system enters PiP itself on the home gesture while a video plays. */
+    private fun updateAutoPip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val t = activeTab
+        val on = g.autoPipOnBlur && t != null && (customView != null || t.playingVideo)
+        runCatching { setPictureInPictureParams(pipParams(t?.videoRatio).setAutoEnterEnabled(on).setSeamlessResizeEnabled(false).build()) }
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (g.autoPipOnBlur && (customView != null || activeTab?.playingAudio == true)) startPip()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return // handled by updateAutoPip
+        val t = activeTab ?: return
+        if (g.autoPipOnBlur && (customView != null || t.playingVideo)) enterPip(t.videoRatio)
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
         chrome.visibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
-        if (!isInPictureInPictureMode) layoutViews()
+        val t = activeTab
+        if (isInPictureInPictureMode) {
+            if (customView == null) t?.webView?.evaluateJavascript(PIP_ON_JS, null)
+        } else {
+            t?.webView?.evaluateJavascript(PIP_OFF_JS, null)
+        }
+        layoutViews()
     }
 
     // =====================================================================================
@@ -2218,6 +2526,30 @@ open class MainActivity : Activity() {
         const val EXTRA_URL = "shunno.url"
         const val EXTRA_NEW_WINDOW = "shunno.new_window"
         private const val ARCHIVE_TICK_MS = 5 * 60 * 1000L
+        private val DOWNLOADABLE_EXT = setOf(
+            "mp4", "mkv", "webm", "mov", "m4v", "avi", "flv", "3gp", "ts", "m3u8", "mpd", "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus",
+            "zip", "7z", "rar", "tar", "gz", "xz", "iso", "apk", "exe", "msi", "dmg", "deb", "pdf", "epub", "torrent",
+        )
+
+        /** Fills the page with its main video for Picture-in-Picture; returns "width,height" or "". */
+        private const val PIP_ON_JS = "(function(){var vs=[].slice.call(document.querySelectorAll('video'));" +
+            "vs.sort(function(a,b){var pa=a.paused?0:1,pb=b.paused?0:1;if(pa!==pb)return pb-pa;var ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();return rb.width*rb.height-ra.width*ra.height;});" +
+            "var v=vs[0];if(!v)return '';if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}" +
+            "if(!document.getElementById('__shunno_pip_css')){var s=document.createElement('style');s.id='__shunno_pip_css';" +
+            "s.textContent='html,body{overflow:hidden!important}.__shunno_pip_anc{transform:none!important;filter:none!important;contain:none!important;will-change:auto!important;perspective:none!important}" +
+            ".__shunno_pip_v{position:fixed!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;" +
+            "z-index:2147483647!important;background:#000!important;object-fit:contain!important;margin:0!important;transform:none!important}';(document.head||document.documentElement).appendChild(s);}" +
+            "v.classList.add('__shunno_pip_v');for(var e=v.parentElement;e;e=e.parentElement)e.classList.add('__shunno_pip_anc');" +
+            "return (v.videoWidth||16)+','+(v.videoHeight||9);})()"
+
+        private const val PIP_OFF_JS = "(function(){var s=document.getElementById('__shunno_pip_css');if(s)s.remove();" +
+            "document.querySelectorAll('.__shunno_pip_v,.__shunno_pip_anc').forEach(function(e){e.classList.remove('__shunno_pip_v','__shunno_pip_anc');});})()"
+
+        /** Playing media: audible (unmuted, volume above 0), video playing, its size. JSON string. */
+        private const val MEDIA_PROBE_JS = "(function(){var m=[].slice.call(document.querySelectorAll('video,audio')).filter(function(x){return !x.paused&&!x.ended;});" +
+            "var v=m.filter(function(x){return x.tagName==='VIDEO'&&x.videoWidth>0;})[0];" +
+            "return JSON.stringify({a:m.some(function(x){return !x.muted&&x.volume>0;}),v:!!v,w:v?v.videoWidth:16,h:v?v.videoHeight:9});})()"
+
         /** Background tabs kept attached because they are playing (each still decodes media). */
         private const val MAX_KEPT_PLAYING = 2
         private const val RC_FILE = 1

@@ -19,10 +19,26 @@ object YouTubeResolver {
     @Volatile private var lastVisitor: String? = null
 
     /** Private tabs neither reuse nor leave behind the normal session's visitor id. */
-    fun resolve(id: String, visitorData: String?, fresh: Boolean, incognito: Boolean = false): YouTube.Player {
+    /** Sends the player request through the YouTube page (status, body), or null when not possible. */
+    fun interface PageTransport { fun post(path: String, body: String, headers: Map<String, String>): Pair<Int, String>? }
+
+    fun resolve(id: String, visitorData: String?, fresh: Boolean, incognito: Boolean = false, page: PageTransport? = null): YouTube.Player {
         if (!incognito && !visitorData.isNullOrBlank()) lastVisitor = visitorData
         if (!fresh) synchronized(cache) { cache[id]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { return it.second } }
         val visitor = visitorData?.takeIf { it.isNotBlank() } ?: if (incognito) null else lastVisitor
+        val body = YouTube.playerBody(id, visitor)
+        // 1. Through the page: Chromium's network stack, same origin as the video the user watches.
+        page?.let { tp ->
+            val r = runCatching { tp.post(YouTube.PLAYER_PATH, body, YouTube.playerHeaders(visitor) - "User-Agent" - "Origin") }.getOrNull()
+            if (r != null && r.first == 200) {
+                val p = runCatching { YouTube.parsePlayer(r.second) }.getOrNull()
+                Diag.log("youtube", "$id page: ${p?.status} ${p?.reason ?: ""} formats=${p?.formats?.size} hls=${p?.hlsManifestUrl != null}")
+                if (p != null && p.status == "OK" && (p.formats.isNotEmpty() || p.hlsManifestUrl != null)) return finish(id, p)
+            } else {
+                Diag.log("youtube", "$id page request: ${r?.first ?: "no answer"}")
+            }
+        }
+        // 2. Directly.
         val c = URL(base + YouTube.PLAYER_PATH).openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
@@ -31,8 +47,11 @@ object YouTubeResolver {
             c.doOutput = true
             c.instanceFollowRedirects = false
             YouTube.playerHeaders(visitor).forEach { (k, v) -> c.setRequestProperty(k, v) }
-            c.outputStream.use { it.write(YouTube.playerBody(id, visitor).toByteArray()) }
-            if (c.responseCode != 200) throw IOException("YouTube answered ${c.responseCode}")
+            c.outputStream.use { it.write(body.toByteArray()) }
+            if (c.responseCode != 200) {
+                Diag.log("youtube", "$id direct: HTTP ${c.responseCode}")
+                throw IOException("YouTube answered ${c.responseCode}")
+            }
             val bytes = c.inputStream.use { input ->
                 val out = java.io.ByteArrayOutputStream()
                 val buf = ByteArray(16 * 1024)
@@ -45,21 +64,26 @@ object YouTubeResolver {
                 out.toByteArray()
             }
             val p = YouTube.parsePlayer(String(bytes, Charsets.UTF_8))
+            Diag.log("youtube", "$id direct: ${p.status} ${p.reason ?: ""} formats=${p.formats.size} hls=${p.hlsManifestUrl != null}")
             when {
                 p.status != "OK" -> throw YouTube.UnavailableException(
                     if (p.status == "LOGIN_REQUIRED") "YouTube asked to sign in for this video (${p.reason ?: "age or bot check"}). Downloads work only for videos YouTube serves without sign in."
                     else "YouTube says: ${p.reason ?: p.status.ifBlank { "unavailable" }}",
                 )
                 p.live -> throw YouTube.UnavailableException("Live streams cannot be downloaded while they are live.")
-                p.formats.isEmpty() -> throw YouTube.UnavailableException("YouTube offered no downloadable formats for this video (it may use DRM or a new streaming protocol). An app update is needed.")
+                p.formats.isEmpty() && p.hlsManifestUrl == null -> throw YouTube.UnavailableException("YouTube offered no downloadable formats for this video (it may use DRM or a new streaming protocol). An app update is needed.")
             }
-            synchronized(cache) {
-                cache[id] = System.currentTimeMillis() to p
-                while (cache.size > 32) cache.remove(cache.minBy { it.value.first }.key)
-            }
-            return p
+            return finish(id, p)
         } finally {
             c.disconnect()
         }
+    }
+
+    private fun finish(id: String, p: YouTube.Player): YouTube.Player {
+        synchronized(cache) {
+            cache[id] = System.currentTimeMillis() to p
+            while (cache.size > 32) cache.remove(cache.minBy { it.value.first }.key)
+        }
+        return p
     }
 }

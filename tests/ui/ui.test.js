@@ -44,6 +44,10 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   check('Settings and more opens the Controls drawer', sent.includes('DRAWER_OPEN:controls'), JSON.stringify(sent));
   check('Windows folder path is replaced in UI text', await page.evaluate(() => !document.body.innerText.includes('LOCALAPPDATA')));
   await page.screenshot({ path: path.join(out, 'phone-light-controls.png') });
+  sent.length = 0;
+  const diag = await page.$('#android-diag button');
+  if (diag) await diag.click();
+  check('Diagnostics card in Controls sends ANDROID_DIAG', !!diag && sent.includes('ANDROID_DIAG'), JSON.stringify(sent));
   await page.evaluate(() => closeDrawer());
 
   sent.length = 0;
@@ -135,7 +139,7 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   // ---- Page script with the Android shim ----
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
-    res.end('<!doctype html><title>Test Page</title><body><div class="ad-banner" id="top-ad">AD</div><p class="content">Hello</p><video src="/v.mp4"></video></body>');
+    res.end('<!doctype html><title>Test Page</title><body><div class="ad-banner" id="top-ad">AD</div><p class="content">Hello</p><video src="/v.mp4" style="width:320px;height:180px;display:block"></video></body>');
   }).listen(0);
   const port = server.address().port;
   const token = 'tok' + Date.now();
@@ -147,7 +151,8 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   p2.on('pageerror', e => perr.push(e.message));
   await p2.exposeFunction('__androidPage', m => got.push(m));
   await p2.addInitScript(() => { window.shunnoNative = { postMessage: m => window.__androidPage(m) }; });
-  await p2.addInitScript({ path: path.join(assets, 'android/page_shim.js') });
+  // The host fills the shim's placeholders (MainActivity.pageShim()).
+  await p2.addInitScript(fs.readFileSync(path.join(assets, 'android/page_shim.js'), 'utf8').replace('__SHUNNO_IPC_TOKEN__', token).replace(/__SHUNNO_NET_FN__/g, '__shunnoNetTest'));
   await p2.addInitScript(guard);
   await p2.goto(`http://127.0.0.1:${port}/`);
   await p2.waitForTimeout(1500);
@@ -158,6 +163,23 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   await p2.evaluate(() => window.__shunnoApplyCosmetic('.ad-banner{display:none!important}'));
   check('host CSS hides the element', await p2.evaluate(() => getComputedStyle(document.querySelector('.ad-banner')).display === 'none'));
   check('page cannot replace the channel', await p2.evaluate(() => { try { window.chrome.webview = null; } catch (e) {} return typeof window.chrome.webview.postMessage === 'function'; }));
+  // Touch: a tap over the video becomes a hover, so the Windows download pill appears.
+  await p2.evaluate(() => { window.__moves = 0; document.addEventListener('mousemove', e => { if (!e.isTrusted) window.__moves++; }, true); });
+  const vbox = await p2.locator('video').boundingBox();
+  await p2.touchscreen.tap(vbox.x + vbox.width / 2, vbox.y + vbox.height / 2);
+  await p2.waitForTimeout(400);
+  check('tap over a video shows the download pill (synthetic hover)', await p2.evaluate(() => window.__moves) === 1);
+  await p2.screenshot({ path: path.join(out, 'phone-tap-download-pill.png') });
+  await p2.evaluate(() => { window.__moves = 0; });
+  await p2.touchscreen.tap(20, 20);
+  await p2.waitForTimeout(300);
+  check('tap elsewhere sends no synthetic hover', await p2.evaluate(() => window.__moves) === 0);
+  // Picture-in-Picture: the shim's version wins over the Windows one (web PiP API does not exist in WebView).
+  got.length = 0;
+  await p2.evaluate(() => window.__shunnoTogglePiP());
+  await p2.waitForTimeout(200);
+  check('PiP button asks the host for Android PiP', got.includes(token + '|PIP_REQ:video'), JSON.stringify(got));
+  check('request helper exists only on YouTube', await p2.evaluate(() => typeof window.__shunnoNetTest === 'undefined'));
   await p2.evaluate(() => window.__shunnoSetMuted(true));
   check('tab mute mutes media', await p2.evaluate(() => document.querySelector('video').muted === true));
   await p2.close();

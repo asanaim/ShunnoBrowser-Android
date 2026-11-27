@@ -33,6 +33,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Diag.init(this)
         MediaJobs.appContext = this
         store = Store(this)
         blocker = Blocker(this, scope, ::refreshAll)

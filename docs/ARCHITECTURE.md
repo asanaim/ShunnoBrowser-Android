@@ -71,7 +71,7 @@ queue → probe (Range 0-0) → up to 16 segments written into a pending MediaSt
 | Windows UI (chrome.html) | 54 KB |
 | Page script, Readability, reader | 32 KB |
 | Resources, manifest, icons, adapter | 17 KB |
-| **Total release APK** | **319 KB** |
+| **Total release APK** | **339 KB** |
 
 ## 6. Measurements (JVM 21 desktop, not a phone)
 
@@ -90,6 +90,13 @@ queue → probe (Range 0-0) → up to 16 segments written into a pending MediaSt
   Chromium keeps it "visible" so media continues, and the renderer skips drawing it. `PageWebView`
   keeps reporting a visible window while its tab plays; `MediaService` (mediaPlayback foreground
   service, platform MediaSession) keeps the process alive with lock screen controls.
+- Download engine choice: TubeMate style extraction where the site hides its files (YouTube:
+  the player streams SABR chunks, not files; Vimeo: config from the player), IDM style detection
+  plus segmented transfer everywhere else. HLS: `core/media/Hls.kt` (master with separate
+  audio, DRM detection), 6 parallel segment requests, part files in `files/hls`, lossless
+  remux with MediaExtractor and MediaMuxer.
+- Renderer crashes: all WebViews share one renderer process. The toolbar is rebuilt in place;
+  crashed tabs show an internal page instead of reloading (no crash loop).
 - YouTube: `core/youtube/YouTube.kt` (pure Kotlin: id parsing, player request, format parsing,
   quality list) and `host/YouTubeResolver.kt` (one POST per watched video, 30 minute cache).
   Download jobs carry `watch?v=ID#shunno-yt=<itags>` and resolve fresh media URLs at every start,

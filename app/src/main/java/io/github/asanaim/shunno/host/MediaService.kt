@@ -37,6 +37,9 @@ class MediaService : Service() {
             })
             isActive = true
         }
+        // Foreground at once: stopping a service that was started with startForegroundService before it
+        // called startForeground crashes the app (play then pause in quick succession).
+        refresh()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

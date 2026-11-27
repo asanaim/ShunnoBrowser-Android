@@ -86,7 +86,13 @@ object YouTube {
         val videoCodec get() = codecs.split(',').map { it.trim() }.firstOrNull { it.startsWith("avc1") || it.startsWith("vp9") || it.startsWith("vp09") || it.startsWith("av01") }
     }
 
-    data class Player(val status: String, val reason: String?, val title: String, val author: String, val lengthSec: Long, val live: Boolean, val formats: List<Format>)
+    data class Player(
+        val status: String, val reason: String?, val title: String, val author: String, val lengthSec: Long, val live: Boolean,
+        val formats: List<Format>, val hlsManifestUrl: String? = null,
+    )
+
+    /** Pseudo itag of the "whole HLS stream" option, used when YouTube offers no plain format URLs. */
+    const val HLS_ITAG = 0
 
     class UnavailableException(message: String) : Exception(message)
 
@@ -125,6 +131,7 @@ object YouTube {
             lengthSec = vd?.optString("lengthSeconds")?.toLongOrNull() ?: 0,
             live = vd?.optBoolean("isLive") == true,
             formats = out.filter { !it.drm },
+            hlsManifestUrl = sd?.optString("hlsManifestUrl")?.takeIf { it.startsWith("https://") },
         )
     }
 
@@ -149,6 +156,9 @@ object YouTube {
         }
         fs.filter { it.hasVideo && it.hasAudio && it.mime == "video/mp4" }.forEach { f ->
             out += Option("${f.height}p${fpsTag(f.fps)} MP4 (single file)", listOf(f.itag), "mp4", f.contentLength, false, f.height, f.fps)
+        }
+        if (out.none { !it.audioOnly } && p.hlsManifestUrl != null && !p.live) {
+            out += Option("Best quality (HLS stream)", listOf(HLS_ITAG), "mp4", -1, false, 1)
         }
         listOfNotNull(opus, m4a).sortedByDescending { it.bitrate }.forEach { a ->
             val ext = if (a.mime == "audio/webm") "webm" else "m4a"

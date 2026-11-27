@@ -34,7 +34,7 @@ coroutines and androidx.webkit together produced a 200 KB APK.
 | Backend | None. Network contacts: filter list publishers, GitHub Releases (updates), servers of files the user downloads |
 | Data | History, bookmarks, settings, site policies, download queue in app private storage; passwords in an encrypted vault; no cloud backup |
 | Dependencies | androidx.webkit (document start scripts, origin restricted message channels, profiles), kotlinx.coroutines |
-| Size budget | 1 MB; measured 319 KB release, 323 KB signed preview |
+| Size budget | 1 MB; measured 339 KB release, 343 KB signed preview |
 
 ## 4. What cannot be the same on Android
 

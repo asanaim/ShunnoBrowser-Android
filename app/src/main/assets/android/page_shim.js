@@ -1,6 +1,9 @@
 // Gives the Windows page script (content_guard) the channel it expects at document start:
 // window.chrome.webview.postMessage. Messages carry the per launch token; the host also
-// accepts them only from the top frame.
+// accepts them only from the top frame (Vimeo's player frame is the one exception, for its config).
+// Android additions: tap to show the download pill (phones have no hover), Picture-in-Picture
+// through fullscreen (WebView has no web PiP API), a same origin request helper for YouTube,
+// and Vimeo player config capture. __SHUNNO_* placeholders are filled in by the host.
 (function () {
   'use strict';
   var ch = window.shunnoNative;
@@ -16,6 +19,101 @@
       });
     }
   } catch (e) {}
+
+  var TOKEN = '__SHUNNO_IPC_TOKEN__';
+  function send(m) { try { post(TOKEN + '|' + m); } catch (e) {} }
+  var top = window.top === window;
+  function bestVideo() {
+    var vs = Array.prototype.slice.call(document.querySelectorAll('video'));
+    vs.sort(function (a, b) {
+      var pa = a.paused ? 0 : 1, pb = b.paused ? 0 : 1;
+      if (pa !== pb) return pb - pa;
+      var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      return rb.width * rb.height - ra.width * ra.height;
+    });
+    return vs[0] || null;
+  }
+
+  // 1. The Windows download pill appears on mouse hover over media. A tap over a video or audio
+  //    element becomes a mousemove at that point (only there, so site hover menus are untouched).
+  if (top) {
+    document.addEventListener('touchend', function (e) {
+      var t = e.changedTouches && e.changedTouches[0];
+      if (!t) return;
+      var x = t.clientX, y = t.clientY;
+      var hit = Array.prototype.some.call(document.querySelectorAll('video,audio'), function (m) {
+        var r = m.getBoundingClientRect();
+        return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      });
+      if (hit) setTimeout(function () { document.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true })); }, 80);
+    }, { capture: true, passive: true });
+  }
+
+  // 2. Picture-in-Picture. Defined before the Windows script, whose web PiP API call does nothing in
+  //    WebView. The tap on the pill's PiP button allows fullscreen; the host then shrinks the app.
+  try {
+    Object.defineProperty(window, '__shunnoTogglePiP', {
+      value: function () {
+        var v = bestVideo();
+        if (!v) { send('PIP_REQ:none'); return; }
+        try {
+          if (v.paused) { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); }
+          var fs = document.fullscreenElement ? null : (v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen);
+          if (fs) { var r = fs.call(v); if (r && r.catch) r.catch(function () {}); }
+        } catch (e) {}
+        send('PIP_REQ:video');
+      },
+      writable: false,
+      configurable: false
+    });
+  } catch (e) {}
+
+  // 3. Same origin request for the host's YouTube resolver (the page's own network stack and visitor).
+  if (top && /(^|\.)youtube\.com$/.test(location.hostname)) {
+    try {
+      Object.defineProperty(window, '__SHUNNO_NET_FN__', {
+        value: function (id, path, body, headers) {
+          if (typeof path !== 'string' || path.charAt(0) !== '/') return;
+          fetch(path, { method: 'POST', body: body, headers: headers, credentials: 'omit' })
+            .then(function (r) { return r.text().then(function (t) { send('NET:' + id + '|' + r.status + '|' + t); }); })
+            .catch(function (e) { send('NET:' + id + '|0|' + String(e)); });
+        },
+        writable: false,
+        configurable: false
+      });
+    } catch (e) {}
+  }
+
+  // 4. Vimeo: the player config the page already loaded (direct requests are often refused).
+  if (/(^|\.)vimeo\.com$/.test(location.hostname)) {
+    var CFG = /^https:\/\/player\.vimeo\.com\/video\/\d+\/config/;
+    var sent = {};
+    var report = function (text) {
+      if (typeof text !== 'string' || text.length > 2000000 || text.indexOf('"request"') < 0) return;
+      var key = text.length + ':' + text.slice(0, 64);
+      if (sent[key]) return;
+      sent[key] = 1;
+      send('VIMEO_CONFIG:' + text);
+    };
+    var inline = function () { try { if (window.playerConfig) report(JSON.stringify(window.playerConfig)); } catch (e) {} };
+    document.addEventListener('DOMContentLoaded', inline);
+    window.addEventListener('load', inline);
+    try {
+      var of = window.fetch;
+      window.fetch = function (input) {
+        var u = typeof input === 'string' ? input : input && input.url;
+        var p = of.apply(this, arguments);
+        if (u && CFG.test(new URL(u, location.href).href)) p.then(function (r) { r.clone().text().then(report); }).catch(function () {});
+        return p;
+      };
+      var oo = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (m, u) {
+        try { if (CFG.test(new URL(u, location.href).href)) this.addEventListener('load', function () { try { report(this.responseText); } catch (e) {} }); } catch (e) {}
+        return oo.apply(this, arguments);
+      };
+    } catch (e) {}
+  }
+
   // Tab mute (Windows uses the engine's mute; Android WebView has none): media elements only.
   try {
     Object.defineProperty(window, '__shunnoSetMuted', {

@@ -36,6 +36,14 @@ cookies. Private tabs neither reuse nor store the normal session's visitor id. M
 never stored; jobs keep only the video id and the chosen itags. The quality list is cached in
 memory for 30 minutes.
 
+Diagnostics: a local log (300 lines, `files/diag`) of download, YouTube, Vimeo, renderer and
+crash events with hosts only (queries and fragments removed); no page content, cookies or
+credentials. It leaves the device only when the user taps Share.
+
+Page channel: only the top frame is heard, except `player.vimeo.com` frames sending their player
+config. The YouTube request helper exists only on youtube.com pages, under a random per window
+name, and only POSTs to same origin paths.
+
 Background play: the media notification shows the page title and site on the lock screen;
 for private tabs it shows "Private tab" only.
 

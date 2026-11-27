@@ -93,10 +93,11 @@ object FileNames {
      * Extension of the file that was expected when a response is an HTML page but the name or URL
      * names a non-page file (an error page, login wall or expired link); null when the page is fine.
      */
-    fun webPageInsteadOf(contentType: String?, expectedName: String, finalUrl: String): String? {
+    fun webPageInsteadOf(contentType: String?, expectedName: String, finalUrl: String, expectFile: Boolean = false): String? {
         val type = contentType?.substringBefore(';')?.trim()?.lowercase() ?: return null
         if (type != "text/html" && type != "application/xhtml+xml") return null
-        val ext = (extensionOf(expectedName) ?: extensionOf(finalUrl.substringBefore('#').substringBefore('?').substringAfterLast('/')))?.lowercase() ?: return null
+        val ext = (extensionOf(expectedName) ?: extensionOf(finalUrl.substringBefore('#').substringBefore('?').substringAfterLast('/')))?.lowercase()
+            ?: return if (expectFile) "" else null
         return ext.takeUnless { it in PAGE_EXTENSIONS }
     }
 

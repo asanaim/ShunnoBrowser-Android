@@ -47,7 +47,34 @@
     s.textContent = css;
     root.appendChild(s);
     document.documentElement.classList.add('android');
+    addDiagnostics();
     return true;
+  }
+  // Android only card in Controls: crash and error details, shared only when the user taps it.
+  function addDiagnostics() {
+    var panel = document.getElementById('panel-controls');
+    if (!panel) { document.addEventListener('DOMContentLoaded', addDiagnostics, { once: true }); return; }
+    if (document.getElementById('android-diag')) return;
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.id = 'android-diag';
+    var head = document.createElement('div');
+    head.className = 'card-header';
+    var title = document.createElement('span');
+    title.className = 'card-title';
+    title.textContent = '🩺 Diagnostics';
+    var btn = document.createElement('button');
+    btn.className = 'pill-btn pill-soft';
+    btn.textContent = 'Share';
+    btn.onclick = function () { post('ANDROID_DIAG'); };
+    head.appendChild(title);
+    head.appendChild(btn);
+    var meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = 'Crash and error details for reporting a problem. They stay on this phone until you share them.';
+    card.appendChild(head);
+    card.appendChild(meta);
+    panel.appendChild(card);
   }
   if (!add()) {
     var mo = new MutationObserver(function () { if (add()) mo.disconnect(); });

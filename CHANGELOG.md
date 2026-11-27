@@ -5,6 +5,34 @@
 Rebuilt to the owner's direction: same features and interface as Shunno Browser for Windows
 v2.38.0, APK under 1 MB.
 
+### Fixed (device test, second round)
+- Turning off Mobile Site reloaded forever (flicker, page never loaded): the user agent was set
+  twice on every page start, and WebView restarts a load whenever it changes.
+- Picture-in-Picture did nothing: the web PiP API does not exist in WebView, and full screen
+  without a tap is refused. PiP now uses Android PiP with the page video filling the window
+  (toolbar, auto PiP) or Chromium's full screen player (pill button); Android 12+ enters PiP on
+  the home gesture while a video plays.
+- The download pill never appeared on phones (it opened on mouse hover): a tap on a video now
+  shows it, and a floating download button appears on pages with media.
+- A page that crashed the page engine restarted the whole browser in a loop: all WebViews share
+  one renderer, and the toolbar's handler recreated the activity, which reopened the page. Only
+  the toolbar is rebuilt now, and the crashed tab shows "This page stopped working".
+- Vimeo saved the HTML page: Vimeo videos are now read from the player's own config (MP4 files or
+  HLS with separate audio); DRM protected Vimeo videos are reported, not attempted. Streams
+  panel rows are limited to files, media and resolvable video pages; a media row answered with
+  a web page fails with an explanation.
+- Muted autoplay clips no longer count as playing media (no background play, no notification).
+- Media service: foreground immediately, so play then pause cannot crash the app.
+
+### Added (second round)
+- YouTube: player request sent through the YouTube page first (Chromium network stack), then
+  directly; HLS fallback when YouTube offers no plain formats; failures appear in Downloads with
+  YouTube's reason.
+- HLS downloads fetch 6 segments in parallel, include separate audio renditions, and are
+  remuxed to MP4 without re-encoding (raw stream kept when the phone cannot remux).
+- Long press or right click link menu; Diagnostics card in Controls (crash and error log, shared
+  only on request).
+
 ### Fixed
 - YouTube "download" saved an HTML page: the page rows needed yt-dlp and the captured player
   chunks were not media. A link that names a file but answers with a web page now fails with a
@@ -16,7 +44,7 @@ v2.38.0, APK under 1 MB.
 ### Changed
 - The Compose interface (2.48 MB APK) is replaced by the Windows interface itself: `ui_chrome.rs`
   and `content_guard.js` run unchanged in Android System WebView, driven by a Kotlin port of the
-  Windows host. Release APK: 319 KB (debug APK 2.4 MB, not shrunk).
+  Windows host. Release APK: 339 KB (debug APK 2.4 MB, not shrunk).
 
 ### Added
 - YouTube downloads without yt-dlp (TubeMate style): qualities resolved through YouTube's player

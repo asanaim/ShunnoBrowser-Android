@@ -68,6 +68,8 @@ class DlTask(
     var lastModified: String? = null
     var segState: String? = null
     var fromPrivate = false
+    /** Started from a media row or a pasted link: a web page answer is an error, not the file. */
+    var expectFile = false
     var createdAt = System.currentTimeMillis() / 1000
 
     fun uiJson(): JSONObject = JSONObject()
@@ -82,7 +84,7 @@ class DlTask(
     /** Saved queue entry. Cookies are never written (Windows v2.36 sealed them; Android keeps none). */
     fun persistJson(): JSONObject = uiJson().put("final_url", finalUrl ?: JSONObject.NULL).put("mime", mime ?: JSONObject.NULL)
         .put("etag", etag ?: JSONObject.NULL).put("last_modified", lastModified ?: JSONObject.NULL)
-        .put("seg_state", segState ?: JSONObject.NULL).put("private", fromPrivate).put("created_at", createdAt)
+        .put("seg_state", segState ?: JSONObject.NULL).put("private", fromPrivate).put("expect_file", expectFile).put("created_at", createdAt)
 
     companion object {
         const val KIND_HTTP = ""
@@ -112,6 +114,7 @@ class DlTask(
                 lastModified = s("last_modified")
                 segState = s("seg_state")
                 fromPrivate = o.optBoolean("private")
+                expectFile = o.optBoolean("expect_file")
                 createdAt = o.optLong("created_at", createdAt)
             }
         }
@@ -205,6 +208,7 @@ class Downloads(private val context: Context, private val store: Store, private 
         fromPrivate: Boolean,
         suggestedName: String? = null,
         mime: String? = null,
+        expectFile: Boolean = false,
     ) {
         var url = rawUrl.trim()
         var kind = DlTask.KIND_HTTP
@@ -227,7 +231,7 @@ class Downloads(private val context: Context, private val store: Store, private 
                 tasks.filter { it.url == url }.forEach { removeLocked(it, deleteFile = true) }
             }
             val path = url.substringBefore('?').substringBefore('#').lowercase()
-            if (kind == DlTask.KIND_HTTP && path.endsWith(".m3u8")) kind = DlTask.KIND_HLS
+            if (kind == DlTask.KIND_HTTP && (path.endsWith(".m3u8") || mime?.contains("mpegurl", ignoreCase = true) == true)) kind = DlTask.KIND_HLS
             val name = suggestedName?.let(FileNames::sanitize) ?: FileNames.resolve(url, null, mime) { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
                 .let { if (kind == DlTask.KIND_HLS) it.replace(Regex("\\.m3u8$", RegexOption.IGNORE_CASE), ".ts") else it }
             val t = DlTask(nextId++, url, if (kind == DlTask.KIND_YT) suggestedName?.let(FileNames::sanitize) ?: "YouTube video.mp4" else name, kind).apply {
@@ -235,6 +239,7 @@ class Downloads(private val context: Context, private val store: Store, private 
                 this.referer = referer
                 this.mime = mime
                 this.fromPrivate = fromPrivate
+                this.expectFile = expectFile
                 category = DlTask.category(name)
                 if (delaySecs != null && delaySecs > 0) {
                     scheduledStartEpoch = System.currentTimeMillis() / 1000 + delaySecs
@@ -309,9 +314,24 @@ class Downloads(private val context: Context, private val store: Store, private 
         jobs.remove(t.id)?.cancel()
         tasks.remove(t)
         cookieSources.remove(t.id)
+        if (t.status != "COMPLETED") scope.launch(Dispatchers.IO) { delay(1500); MediaJobs.cleanup(t.id) }
         if (deleteFile || t.status != "COMPLETED") {
             t.savedPath?.let { p -> scope.launch(Dispatchers.IO) { runCatching { context.contentResolver.delete(p.toUri(), null, null) } } }
         }
+    }
+
+    /** A row that failed before it could start (e.g. a video page that offers no downloadable file). */
+    fun addFailed(name: String, url: String, message: String) {
+        synchronized(lock) {
+            tasks.add(0, DlTask(nextId++, url, FileNames.sanitize(name), DlTask.KIND_HTTP).apply {
+                status = "FAILED"
+                errorMessage = message
+                category = DlTask.category(fileName)
+            })
+        }
+        Diag.log("download", "$name: $message")
+        save()
+        onChange()
     }
 
     /** Windows `clear_finished`: completed and failed entries leave the list (files stay). */
@@ -453,6 +473,7 @@ class Downloads(private val context: Context, private val store: Store, private 
                 is HttpStatusException -> "Server answered ${e.code}"
                 else -> e.message ?: e.javaClass.simpleName
             }
+            Diag.log("download", "${t.kind.ifEmpty { "HTTP" }} ${Hosts.hostOf(t.url)} ${t.fileName}: ${t.errorMessage} (${e.javaClass.simpleName})")
         } finally {
             synchronized(lock) { jobs.remove(t.id) }
             save()
@@ -478,7 +499,7 @@ class Downloads(private val context: Context, private val store: Store, private 
             segments = saved
         } else {
             probe = engine.probe(req)
-            rejectWebPage(probe, t.fileName)
+            rejectWebPage(probe, t.fileName, t.expectFile)
             val name = FileNames.resolve(probe.finalUrl, probe.contentDisposition, probe.contentType ?: t.mime) {
                 MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
             }.let { if (it == "download" || FileNames.extensionOf(it) == null) t.fileName else it }
@@ -568,9 +589,12 @@ class Downloads(private val context: Context, private val store: Store, private 
      * A link that names a media or file type but answers with an HTML page is an error page, a login
      * wall or an expired link. Saving it as `video.mp4` was the "downloads only HTML" defect.
      */
-    private fun rejectWebPage(probe: ProbeResult, expectedName: String) {
-        FileNames.webPageInsteadOf(probe.contentType, expectedName, probe.finalUrl)?.let { ext ->
-            throw IOException("The server sent a web page instead of the .$ext file. The link may have expired or need a sign-in.")
+    private fun rejectWebPage(probe: ProbeResult, expectedName: String, expectFile: Boolean = false) {
+        FileNames.webPageInsteadOf(probe.contentType, expectedName, probe.finalUrl, expectFile)?.let { ext ->
+            throw IOException(
+                if (ext.isEmpty()) "This link opens a web page, not a file. Open it and use the download button on the video, or Save Page from the menu."
+                else "The server sent a web page instead of the .$ext file. The link may have expired or need a sign-in.",
+            )
         }
     }
 

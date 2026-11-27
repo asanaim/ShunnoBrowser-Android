@@ -1,7 +1,7 @@
 # Shunno Browser for Android (শূন্য ব্রাউজার)
 
 The Android edition of [Shunno Browser for Windows](https://github.com/asanaim/ShunnoBrowser):
-the same interface, the same features where Android allows them, in a **319 KB** APK.
+the same interface, the same features where Android allows them, in a **339 KB** APK.
 
 Status: **1.0.0, not yet released.** Lint, 37 JVM tests and 21 UI integration checks pass; it has
 not yet been run on a phone (see [Known limitations](#known-limitations)).
@@ -45,6 +45,9 @@ Every Windows v2.38.0 feature is listed with its Android status in
   panel list every quality (up to 2160p, MP4 or WebM, plus Opus and AAC audio). Video and audio
   are fetched with the segmented engine and merged on the phone without re-encoding. A watch or
   youtu.be link pasted into Downloads saves the best quality.
+- **Downloads on other sites (IDM style):** media the page plays is detected; a tap on a video
+  or the floating download button opens the list; HLS streams download 6 segments at a time
+  and are saved as MP4. Vimeo is read from its player (DRM protected videos excluded).
 - **Background play:** a playing tab keeps playing when you switch tabs, leave the app or lock
   the screen, with lock screen and notification controls.
 - **Tablets and Chromebooks:** the Windows desktop layout from 600 dp up, mouse right click and
@@ -69,9 +72,9 @@ git clone https://github.com/asanaim/ShunnoBrowser-Android.git
 cd ShunnoBrowser-Android
 echo "sdk.dir=$ANDROID_HOME" > local.properties
 ./gradlew assembleDebug        # 2.4 MB: not shrunk, for development only
-./gradlew assemblePreview      # 323 KB: release code signed with the debug key, for testers
+./gradlew assemblePreview      # 343 KB: release code signed with the debug key, for testers
 ./gradlew installDebug         # to a phone with USB debugging
-./gradlew assembleRelease      # 319 KB; signing: docs/DEPLOYMENT.md
+./gradlew assembleRelease      # 339 KB; signing: docs/DEPLOYMENT.md
 ```
 
 ## Test

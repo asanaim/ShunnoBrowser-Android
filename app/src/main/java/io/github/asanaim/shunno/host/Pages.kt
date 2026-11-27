@@ -30,9 +30,19 @@ import java.io.ByteArrayOutputStream
  * (YouTube included) pause. Only the window visibility is overridden; the view is never drawn more.
  */
 @android.annotation.SuppressLint("ViewConstructor")
-class PageWebView(context: android.content.Context, private val keepAlive: () -> Boolean) : WebView(context) {
+class PageWebView(context: android.content.Context) : WebView(context) {
+    /** Set after construction: the View constructor may already call the visibility callbacks. */
+    var keepAlive: (() -> Boolean)? = null
+
+    private fun keep() = keepAlive?.invoke() == true
+
     override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(if (visibility != View.VISIBLE && keepAlive()) View.VISIBLE else visibility)
+        super.onWindowVisibilityChanged(if (visibility != View.VISIBLE && keep()) View.VISIBLE else visibility)
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        // An ancestor hidden by Android when the app goes to the background must not hide the page.
+        super.onVisibilityChanged(changedView, if (changedView !== this && visibility != View.VISIBLE && keep()) View.VISIBLE else visibility)
     }
 }
 
@@ -44,6 +54,11 @@ class PageTab(val id: Long, var url: String, var title: String, val incognito: B
     var readerAvailable = false
     var sleeping = false
     var lastActive = System.currentTimeMillis()
+    /** Playing media is audible (not muted, volume above 0): only then background play and its notification apply. */
+    var audible = false
+    /** A video (not only audio) is playing: auto Picture-in-Picture applies. */
+    var playingVideo = false
+    var videoRatio: android.util.Rational? = null
     var zoom = 1.0
     var group: Int? = null
     var favicon = ""
@@ -93,7 +108,14 @@ class PageClient(private val h: MainActivity, private val tab: PageTab) : WebVie
         return null
     }
 
-    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = try {
+        overrideUrl(view, request)
+    } catch (e: Exception) {
+        Diag.error("navigation", e)
+        false
+    }
+
+    private fun overrideUrl(view: WebView, request: WebResourceRequest): Boolean {
         val url = request.url.toString()
         return when (request.url.scheme?.lowercase()) {
             Support.INTERNAL -> {
@@ -143,6 +165,7 @@ class PageClient(private val h: MainActivity, private val tab: PageTab) : WebVie
     }
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        Diag.log("renderer", "${Hosts.hostOf(tab.url)}: ${if (detail.didCrash()) "crashed" else "killed by the system (memory)"}")
         h.onRenderGone(tab)
         return true
     }

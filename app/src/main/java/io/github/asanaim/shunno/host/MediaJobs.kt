@@ -9,6 +9,11 @@ import android.webkit.CookieManager
 import io.github.asanaim.shunno.core.Hosts
 import io.github.asanaim.shunno.core.download.DownloadSink
 import io.github.asanaim.shunno.core.youtube.YouTube
+import io.github.asanaim.shunno.core.media.Hls
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -36,58 +41,133 @@ object MediaJobs {
 
     lateinit var appContext: Context
 
-    private data class Seg(val url: String, val range: LongRange?, val key: Key?, val seq: Long, val isInit: Boolean)
-    private data class Key(val url: String, val iv: ByteArray?)
 
-    suspend fun hls(d: Downloads, t: DlTask, cookies: CookieManager) {
-        var url = t.finalUrl ?: t.url
-        var text = fetchText(d, t, url, cookies)
-        if (text.contains("#EXT-X-STREAM-INF")) {
-            url = bestVariant(url, text) ?: throw IOException("No playable stream in the playlist")
-            text = fetchText(d, t, url, cookies)
+    /**
+     * HLS, IDM style: segments fetched [HLS_PARALLEL] at a time and written in order to a private
+     * part file (resumable at segment granularity), then remuxed losslessly to MP4. Separate audio
+     * renditions (Vimeo and most modern sites) are downloaded too and merged. If the phone cannot
+     * remux the codecs, the raw stream is saved instead (only possible when audio is not separate).
+     */
+    suspend fun hls(d: Downloads, t: DlTask, cookies: CookieManager, master: String? = null) {
+        var videoUrl = master ?: t.finalUrl ?: t.url.substringBefore('#')
+        var audioUrl = t.audioUrl
+        var text = fetchText(d, t, videoUrl, cookies)
+        if (Hls.isMaster(text)) {
+            val master = Hls.parseMaster(videoUrl, text)
+            val v = Hls.pick(master, Hls.preferredHeight(t.url)) ?: throw IOException("No playable stream in the playlist")
+            videoUrl = v.uri
+            audioUrl = master.audioFor(v)
+            text = fetchText(d, t, videoUrl, cookies)
         }
-        t.finalUrl = url
-        val segs = parseMedia(url, text)
-        if (segs.isEmpty()) throw IOException("The playlist has no segments (a live stream cannot be saved)")
-        val fmp4 = segs.any { it.isInit }
-        if (t.savedPath == null) {
-            val name = t.fileName.substringBeforeLast('.') + if (fmp4) ".mp4" else ".ts"
-            val uri = d.createMediaItem(name, if (fmp4) "video/mp4" else "video/mp2t", pending = true)
-            t.savedPath = uri.toString()
-            t.fileName = d.queryName(uri) ?: name
-        }
-        // Resume point: "hls:<next segment index>:<byte offset>".
+        t.finalUrl = videoUrl
+        t.audioUrl = audioUrl
+        val vSegs = Hls.parseMedia(videoUrl, text)
+        if (vSegs.isEmpty()) throw IOException("The playlist has no segments (a live stream cannot be saved)")
+        val aSegs = audioUrl?.let { Hls.parseMedia(it, fetchText(d, t, it, cookies)) }
+        val dir = File(appContext.filesDir, "hls").apply { mkdirs() }
+        val vFile = File(dir, "${t.id}-v")
+        val aFile = File(dir, "${t.id}-a")
+        // Resume point: "hls2:<phase 0 video, 1 audio>:<next segment>:<byte offset>".
+        var phase = 0
         var index = 0
         var offset = 0L
-        t.segState?.takeIf { it.startsWith("hls:") }?.split(':')?.let { p ->
-            index = p.getOrNull(1)?.toIntOrNull() ?: 0
-            offset = p.getOrNull(2)?.toLongOrNull() ?: 0
+        t.segState?.takeIf { it.startsWith("hls2:") }?.split(':')?.let { p ->
+            phase = p.getOrNull(1)?.toIntOrNull() ?: 0
+            index = p.getOrNull(2)?.toIntOrNull() ?: 0
+            offset = p.getOrNull(3)?.toLongOrNull() ?: 0
         }
-        val keys = HashMap<String, ByteArray>()
-        d.openSink(t.savedPath!!.toUri()).use { sink ->
-            sink.truncate(offset)
-            t.downloadedBytes = offset
-            while (index < segs.size) {
-                currentCoroutineContext().ensureActive()
-                val s = segs[index]
-                var bytes = fetchBytes(d, t, s.url, s.range, cookies, 512L * 1024 * 1024)
-                s.key?.let { k ->
-                    val key = keys.getOrPut(k.url) { fetchBytes(d, t, k.url, null, cookies, 64).also { if (it.size != 16) throw IOException("Bad HLS key") } }
-                    val iv = k.iv ?: ByteArray(16).also { b -> var v = s.seq; for (i in 15 downTo 8) { b[i] = (v and 0xff).toByte(); v = v shr 8 } }
-                    val c = Cipher.getInstance("AES/CBC/PKCS5Padding")
-                    c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
-                    bytes = c.doFinal(bytes)
+        if ((phase == 0 && vFile.length() < offset) || (phase == 1 && (aFile.length() < offset || !vFile.exists()))) { phase = 0; index = 0; offset = 0 }
+        if (phase == 0) {
+            fetchSegments(d, t, vSegs, index, offset, vFile, cookies, 0, if (aSegs != null) "Video" else "HLS", 0)
+            index = 0
+            offset = 0
+        }
+        if (aSegs != null) fetchSegments(d, t, aSegs, index, offset, aFile, cookies, 1, "Audio", vFile.length())
+        t.status = "MUXING"
+        t.segmentMap = "[Merging]"
+        val base = t.fileName.substringBeforeLast('.')
+        val inputs = listOfNotNull(vFile, aFile.takeIf { aSegs != null })
+        try {
+            if (t.savedPath == null) {
+                val uri = d.createMediaItem("$base.mp4", "video/mp4", pending = true)
+                t.savedPath = uri.toString()
+                t.fileName = d.queryName(uri) ?: "$base.mp4"
+            }
+            val uri = t.savedPath!!.toUri()
+            try {
+                appContext.contentResolver.openFileDescriptor(uri, "rwt").use { pfd ->
+                    remux(inputs, (pfd ?: throw IOException("Cannot open the output file")).fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                 }
-                sink.write(offset, bytes, bytes.size)
+            } catch (e: Exception) {
+                if (aSegs != null) throw IOException("Could not merge this stream's video and audio on this phone (${e.message})")
+                Diag.log("hls", "remux failed, saving raw stream: ${e.javaClass.simpleName}: ${e.message}")
+                // Raw stream: .ts, or .mp4 when the segments are fMP4.
+                val fmp4 = vSegs.any { it.isInit }
+                appContext.contentResolver.delete(uri, null, null)
+                val name = "$base." + if (fmp4) "mp4" else "ts"
+                val raw = d.createMediaItem(name, if (fmp4) "video/mp4" else "video/mp2t", pending = true)
+                t.savedPath = raw.toString()
+                t.fileName = d.queryName(raw) ?: name
+                appContext.contentResolver.openOutputStream(raw, "wt")!!.use { out -> vFile.inputStream().use { it.copyTo(out, 1 shl 20) } }
+            }
+            t.totalBytes = inputs.sumOf { it.length() }
+            t.downloadedBytes = t.totalBytes
+            t.category = DlTask.category(t.fileName)
+            d.publish(t.savedPath!!.toUri())
+        } finally {
+            cleanup(t.id)
+        }
+    }
+
+    /** Part files of a task (called on completion and when the task is deleted). */
+    fun cleanup(id: Long) {
+        File(appContext.filesDir, "hls").listFiles { f -> f.name.startsWith("$id-") }?.forEach { it.delete() }
+        File(appContext.cacheDir, "dash").listFiles { f -> f.name.startsWith("$id-") }?.forEach { it.delete() }
+    }
+
+    private const val HLS_PARALLEL = 6
+
+    private suspend fun fetchSegments(
+        d: Downloads, t: DlTask, segs: List<Hls.Segment>, startIndex: Int, startOffset: Long, file: File,
+        cookies: CookieManager, phase: Int, label: String, before: Long,
+    ) = coroutineScope {
+        val keys = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+        RandomAccessFile(file, "rw").use { raf ->
+            raf.setLength(startOffset)
+            var offset = startOffset
+            var index = startIndex
+            var next = startIndex
+            t.downloadedBytes = before + offset
+            val window = ArrayDeque<Deferred<ByteArray>>()
+            fun launchNext() {
+                val s = segs[next++]
+                window.addLast(async(Dispatchers.IO) {
+                    var bytes = fetchBytes(d, t, s.url, s.range, cookies, 512L * 1024 * 1024)
+                    s.key?.let { k ->
+                        val key = keys.getOrPut(k.url) { fetchBytes(d, t, k.url, null, cookies, 64).also { if (it.size != 16) throw IOException("Bad HLS key") } }
+                        val iv = k.iv ?: ByteArray(16).also { b -> var v = s.seq; for (i in 15 downTo 8) { b[i] = (v and 0xff).toByte(); v = v shr 8 } }
+                        val c = Cipher.getInstance("AES/CBC/PKCS5Padding")
+                        c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+                        bytes = c.doFinal(bytes)
+                    }
+                    bytes
+                })
+            }
+            while (next < segs.size && window.size < HLS_PARALLEL) launchNext()
+            while (window.isNotEmpty()) {
+                currentCoroutineContext().ensureActive()
+                val bytes = window.removeFirst().await()
+                val bb = ByteBuffer.wrap(bytes)
+                var p = offset
+                while (bb.hasRemaining()) p += raf.channel.write(bb, p)
                 offset += bytes.size
-                t.downloadedBytes = offset
                 index++
-                t.segmentMap = "[HLS $index/${segs.size}]"
-                t.segState = "hls:$index:$offset"
+                t.downloadedBytes = before + offset
+                t.segmentMap = "[$label $index/${segs.size}]"
+                t.segState = "hls2:$phase:$index:$offset"
+                if (next < segs.size) launchNext()
             }
         }
-        t.totalBytes = offset
-        d.publish(t.savedPath!!.toUri())
     }
 
     suspend fun dash(d: Downloads, t: DlTask, cookies: CookieManager) =
@@ -101,6 +181,10 @@ object MediaJobs {
         val (id, itags) = YouTube.parseSpec(t.url) ?: throw IOException("Not a YouTube download")
         t.segmentMap = "[Resolving]"
         val player = YouTubeResolver.resolve(id, null, fresh = true)
+        if (itags == listOf(YouTube.HLS_ITAG)) {
+            hls(d, t, cookies, master = player.hlsManifestUrl ?: throw IOException("YouTube no longer offers the HLS stream for this video."))
+            return
+        }
         val formats = itags.map { tag -> player.formats.firstOrNull { it.itag == tag } ?: throw IOException("YouTube no longer offers this quality. Pick another one.") }
         if (formats.size == 1) {
             val f = formats[0]
@@ -143,7 +227,7 @@ object MediaJobs {
             val uri = t.savedPath!!.toUri()
             appContext.contentResolver.openFileDescriptor(uri, "rwt").use { pfd ->
                 pfd ?: throw IOException("Cannot open the output file")
-                mux(vFile, aFile, pfd.fileDescriptor, if (webm) MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                remux(listOf(vFile, aFile), pfd.fileDescriptor, if (webm) MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             }
             t.totalBytes = vFile.length() + aFile.length()
             t.downloadedBytes = t.totalBytes
@@ -181,26 +265,38 @@ object MediaJobs {
         }
     }
 
-    /** Lossless merge: samples are copied as they are. */
-    private fun mux(video: File, audio: File, out: java.io.FileDescriptor, format: Int) {
+    /**
+     * Lossless merge: samples are copied as they are. The first video track and the first audio track
+     * found across [inputs] are used (one input may hold both, as HLS transport streams do).
+     */
+    private fun remux(inputs: List<File>, out: java.io.FileDescriptor, format: Int) {
+        val extractors = ArrayList<MediaExtractor>()
         val muxer = MediaMuxer(out, format)
-        val sources = listOf(video to "video/", audio to "audio/").map { (f, p) ->
-            val ex = MediaExtractor()
-            ex.setDataSource(f.path)
-            val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith(p) == true }
-                ?: throw IOException("No ${p.trimEnd('/')} track found")
-            ex.selectTrack(track)
-            Triple(ex, muxer.addTrack(ex.getTrackFormat(track)), ex.getTrackFormat(track))
-        }
         try {
+            val sources = ArrayList<Pair<MediaExtractor, Int>>()
+            for (prefix in listOf("video/", "audio/")) {
+                // Audio from the separate audio input when there is one.
+                for (f in if (prefix == "audio/") inputs.asReversed() else inputs) {
+                    val ex = MediaExtractor()
+                    ex.setDataSource(f.path)
+                    val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith(prefix) == true }
+                    if (track == null) { ex.release(); continue }
+                    extractors += ex
+                    ex.selectTrack(track)
+                    sources += ex to muxer.addTrack(ex.getTrackFormat(track))
+                    break
+                }
+            }
+            if (sources.isEmpty()) throw IOException("No video or audio track found")
+            if (inputs.size > 1 && sources.size < 2) throw IOException("Video or audio track missing")
             muxer.start()
-            val buf = ByteBuffer.allocate(4 * 1024 * 1024)
+            val buf = ByteBuffer.allocate(8 * 1024 * 1024)
             val info = MediaCodec.BufferInfo()
             // Interleaved by timestamp so players do not seek between the two ends of the file.
             val live = sources.toMutableList()
             while (live.isNotEmpty()) {
                 val next = live.minBy { it.first.sampleTime }
-                val (ex, idx, _) = next
+                val (ex, idx) = next
                 val size = ex.readSampleData(buf, 0)
                 if (size < 0) { live.remove(next); continue }
                 info.set(0, size, ex.sampleTime, if (ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
@@ -209,86 +305,16 @@ object MediaJobs {
             }
             muxer.stop()
         } finally {
-            sources.forEach { it.first.release() }
+            extractors.forEach { it.release() }
             runCatching { muxer.release() }
         }
     }
 
-    private fun bestVariant(base: String, text: String): String? {
-        var best: String? = null
-        var bestBw = -1L
-        val lines = text.lines()
-        for ((i, l) in lines.withIndex()) {
-            if (!l.startsWith("#EXT-X-STREAM-INF")) continue
-            val bw = Regex("BANDWIDTH=(\\d+)").find(l)?.groupValues?.get(1)?.toLongOrNull() ?: 0
-            val next = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") } ?: continue
-            if (bw > bestBw) {
-                bestBw = bw
-                best = resolve(base, next.trim())
-            }
-        }
-        return best
-    }
-
-    private fun parseMedia(base: String, text: String): List<Seg> {
-        val out = ArrayList<Seg>()
-        var key: Key? = null
-        var seq = Regex("#EXT-X-MEDIA-SEQUENCE:(\\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0
-        var range: LongRange? = null
-        var lastEnd = 0L
-        for (raw in text.lines()) {
-            val l = raw.trim()
-            when {
-                l.startsWith("#EXT-X-KEY:") -> {
-                    val method = attr(l, "METHOD")
-                    key = when (method) {
-                        "NONE", null -> null
-                        "AES-128" -> Key(resolve(base, attr(l, "URI") ?: throw IOException("HLS key without URI")), attr(l, "IV")?.let(::hex))
-                        else -> throw IOException("This stream is protected ($method) and cannot be saved")
-                    }
-                }
-                l.startsWith("#EXT-X-MAP:") -> {
-                    val r = attr(l, "BYTERANGE")?.let { parseRange(it, 0) }
-                    out.add(Seg(resolve(base, attr(l, "URI") ?: continue), r, null, -1, true))
-                }
-                l.startsWith("#EXT-X-BYTERANGE:") -> range = parseRange(l.substringAfter(':'), lastEnd)
-                l.isEmpty() || l.startsWith("#") -> Unit
-                else -> {
-                    out.add(Seg(resolve(base, l), range, key, seq, false))
-                    range?.let { lastEnd = it.last + 1 }
-                    range = null
-                    seq++
-                }
-            }
-        }
-        if (out.size > 20000) throw IOException("Playlist too long")
-        return out
-    }
-
-    private fun parseRange(spec: String, defaultStart: Long): LongRange? {
-        val len = spec.substringBefore('@').trim().toLongOrNull() ?: return null
-        val start = spec.substringAfter('@', "").trim().toLongOrNull() ?: defaultStart
-        return start until start + len
-    }
-
-    private fun attr(line: String, name: String): String? =
-        Regex("$name=(\"([^\"]*)\"|[^,]*)").find(line)?.let { m -> m.groupValues[2].ifEmpty { m.groupValues[1] } }?.ifEmpty { null }
-
-    private fun hex(s: String): ByteArray? {
-        val h = s.removePrefix("0x").removePrefix("0X")
-        if (h.length != 32) return null
-        return ByteArray(16) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
-    }
-
-    private fun resolve(base: String, ref: String): String {
-        val r = URI(base).resolve(ref.trim()).toString()
-        if (!Hosts.isHttpUrl(r)) throw IOException("Unsupported address in playlist")
-        return r
-    }
-
     private fun fetchText(d: Downloads, t: DlTask, url: String, cookies: CookieManager): String =
         String(fetchBytes(d, t, url, null, cookies, MAX_PLAYLIST.toLong())).also {
-            if (!it.trimStart().startsWith("#EXTM3U")) throw IOException("Not an HLS playlist")
+            if (!it.trimStart().removePrefix("\uFEFF").startsWith("#EXTM3U")) throw IOException(
+                if (it.trimStart().startsWith("<")) "The playlist link answered with a web page (expired or needs the site's sign-in)" else "Not an HLS playlist",
+            )
         }
 
     private fun fetchBytes(d: Downloads, t: DlTask, url: String, range: LongRange?, cookies: CookieManager, max: Long): ByteArray {

@@ -80,6 +80,13 @@ object Support {
             "Check the network connection, then try again.</p><a class=\"b\" href=\"$INTERNAL://retry\">Try again</a>",
     )
 
+    /** Shown instead of reloading a page whose renderer died, so a page that crashes cannot loop. */
+    fun crashPage(url: String) = page(
+        "Page stopped",
+        "<h1>This page stopped working</h1><p class=\"s\"><b>${escape(Hosts.hostOf(url) ?: "The page")}</b> used more memory than the system allowed or crashed the page engine. Your other tabs are fine.</p>" +
+            "<a class=\"b\" href=\"$INTERNAL://retry\">Reload</a> <a class=\"l\" href=\"$INTERNAL://back\">Go back</a>",
+    )
+
     /** Windows `https_guard::interstitial_html`. */
     fun httpsWarning(httpUrl: String, nonce: String) = page(
         "Not secure",
