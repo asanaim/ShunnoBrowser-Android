@@ -23,7 +23,7 @@ match the code, and the stage's device checks are recorded.
 
 ## Stage C: research
 
-- YouTube fallback when the VISIONOS client stops returning plain URLs: run the yt-dlp `ejs`
-  solver (Unlicense, ISC, MIT; about 45 KB compressed) in a hidden WebView for ciphered formats.
+- YouTube when the page plays only SABR and every separate request is refused: record the page
+  player's media source buffers (real time, the quality the player chose). Not built.
 - Other video sites yt-dlp supports (Vimeo, Facebook, X): per site resolvers.
 - Ad blocker syntax beyond the current subset (`$redirect`, scriptlets) if measured worth the size.

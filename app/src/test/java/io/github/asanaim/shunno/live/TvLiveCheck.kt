@@ -17,10 +17,11 @@ import java.net.URL
  * by node instead of a WebView. `-Dshunno.live=VIDEO_ID`. Skipped in CI.
  */
 class TvLiveCheck {
-    private class NodeSolver : ChallengeSolver {
+    internal class NodeSolver : ChallengeSolver {
         private val assets = File("src/main/assets/ejs")
         override fun currentPlayerId(fromPage: String?) = YouTube.playerIdFrom(URL("https://www.youtube.com/iframe_api").readText())!!
         override fun tvPlayer(id: String) = URL(YouTube.tvPlayerUrl(id)).readText()
+        override fun pagePlayer(path: String) = URL("https://www.youtube.com$path").readText()
         override fun solve(playerJs: String, n: List<String>, sig: List<String>): Pair<Map<String, String>, Map<String, String>> {
             val script = File.createTempFile("solve", ".js")
             script.writeText(File(assets, "lib.min.js").readText() + "\nObject.assign(globalThis, lib);\n" + File(assets, "core.min.js").readText() +

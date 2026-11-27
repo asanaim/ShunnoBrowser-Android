@@ -90,6 +90,14 @@ queue → probe (Range 0-0) → up to 16 segments written into a pending MediaSt
   Chromium keeps it "visible" so media continues, and the renderer skips drawing it. `PageWebView`
   keeps reporting a visible window while its tab plays; `MediaService` (mediaPlayback foreground
   service, platform MediaSession) keeps the process alive with lock screen controls.
+- YouTube resolver order (`host/YouTubeResolver.kt`): (0) the page's own player response
+  (`getPlayerResponse()` of the page player, TubeMate 3.4.20's method, read from its APK strings
+  and bytecode, no code copied): its addresses are unscrambled with the TV script of the page's
+  player build and get the proof of origin token (`pot`) the page player sent with its own media
+  requests. It runs first when that token is known, last otherwise. (1) VISIONOS, through the
+  page then directly. (2) TV_SAMSUNG with the user's session when signed in. (3) Capture of the
+  page player's own media requests. All of these fail when the page plays only SABR (no
+  addresses, the token sits in the request body).
 - Download engine choice: TubeMate style extraction where the site hides its files (YouTube:
   the player streams SABR chunks, not files; Vimeo: config from the player), IDM style detection
   plus segmented transfer everywhere else. HLS: `core/media/Hls.kt` (master with separate

@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit
 interface ChallengeSolver {
     fun currentPlayerId(fromPage: String?): String
     fun tvPlayer(id: String): String
+    /** The page's own player script (ytcfg PLAYER_JS_URL path, already checked with YouTube.pagePlayerPath). */
+    fun pagePlayer(path: String): String
     fun solve(playerJs: String, n: List<String>, sig: List<String>): Pair<Map<String, String>, Map<String, String>>
 }
 
@@ -111,6 +113,17 @@ class JsSolver(private val context: Context) : ChallengeSolver {
         if (YouTube.signatureTimestamp(text) == null) throw IOException("Unexpected YouTube player script")
         f.writeText(text)
         dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() }
+        return text
+    }
+
+    override fun pagePlayer(path: String): String {
+        val dir = File(context.filesDir, "ytplayer").apply { mkdirs() }
+        val f = File(dir, "page-" + path.removePrefix("/s/player/").replace('/', '_'))
+        if (f.length() > 100_000) return f.readText()
+        val text = httpText("https://www.youtube.com$path", 8 * 1024 * 1024)
+        if (text.length < 100_000) throw IOException("Unexpected YouTube player script")
+        f.writeText(text)
+        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.delete() }
         return text
     }
 

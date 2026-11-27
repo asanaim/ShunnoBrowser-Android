@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.7 (2026-11-27)
+
+### Added
+- YouTube: TubeMate's method, learned from the TubeMate 3.4.20 APK the owner supplied (strings and
+  bytecode read; none of its code is copied). TubeMate reads the YouTube page player's own answer
+  (`getPlayerResponse()`), unscrambles its addresses with YouTube's player script, and adds the
+  proof of origin token (`pot`) taken from the page player's own media requests. Shunno now does
+  the same as its first step whenever the token is known, and as its last step otherwise. It
+  makes no separate player request, so YouTube's "not a bot" check on such requests does not
+  apply. The diagnostics log records how many of the page's formats had plain, scrambled or no
+  addresses, and whether a token was found.
+- The addresses are unscrambled with the TV script of the page's player build: checked against
+  player b485e332, its phone page script and TV script give identical answers, while the desktop
+  page script fails in the solver.
+
+### Not solved
+- When the page plays only SABR, its answer holds no file addresses and its token travels in the
+  request body: this method then fails like the others (TubeMate included).
+
 ## 1.0.6 (2026-11-27)
 
 ### Added

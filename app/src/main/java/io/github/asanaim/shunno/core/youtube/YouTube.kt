@@ -38,6 +38,45 @@ object YouTube {
 
     val CLIENT = VISIONOS
 
+    /**
+     * The YouTube page's own player response, read from the page (TubeMate's method): no separate
+     * request, so no "not a bot" check. Its URLs are unscrambled with the page's own player script and
+     * fetched with the page's user agent and the page player's proof of origin token ([withPot]).
+     */
+    fun pageClient(userAgent: String) = Client(name = "PAGE", id = 2, version = "", userAgent = userAgent, extra = emptyMap(), requiresJs = true, key = "PAGE")
+
+    /** Counts of a player response's formats: with a plain URL, with a scrambled one, and with neither (SABR only). */
+    data class FormatCounts(val url: Int, val cipher: Int, val none: Int, val sabr: Boolean)
+
+    fun formatCounts(json: String): FormatCounts {
+        val sd = JSONObject(json).optJSONObject("streamingData")
+        var u = 0; var c = 0; var n = 0
+        for (key in listOf("formats", "adaptiveFormats")) {
+            val a = sd?.optJSONArray(key) ?: continue
+            for (i in 0 until a.length()) {
+                val f = a.optJSONObject(i) ?: continue
+                when {
+                    f.optString("url").startsWith("https://") -> u++
+                    f.has("signatureCipher") || f.has("cipher") -> c++
+                    else -> n++
+                }
+            }
+        }
+        return FormatCounts(u, c, n, sd?.has("serverAbrStreamingUrl") == true)
+    }
+
+    /** Adds the page player's proof of origin token to every URL that has none. */
+    fun withPot(p: Player, pot: String?): Player {
+        if (pot.isNullOrBlank() || !pot.matches(POT)) return p
+        val enc = java.net.URLEncoder.encode(pot, "UTF-8")
+        return p.copy(formats = p.formats.map { f -> if (Regex("[?&]pot=").containsMatchIn(f.url)) f else f.copy(url = f.url + "&pot=" + enc) })
+    }
+
+    private val POT = Regex("[A-Za-z0-9_=%-]{16,4096}")
+
+    /** Page player script path (ytcfg PLAYER_JS_URL), or null for anything that is not one. */
+    fun pagePlayerPath(path: String?): String? = path?.takeIf { it.matches(Regex("/s/player/[A-Za-z0-9_-]{6,}/[A-Za-z0-9_./-]{1,120}\\.js")) && !it.contains("..") }
+
     const val PLAYER_PATH = "/youtubei/v1/player?prettyPrint=false"
     const val FRAGMENT = "shunno-yt="
     private val ID = Regex("^[A-Za-z0-9_-]{11}$")
@@ -132,8 +171,8 @@ object YouTube {
                 var url = f.optString("url")
                 var sig: String? = null
                 var sp = "signature"
-                if (!url.startsWith("https://") && client.requiresJs && f.has("signatureCipher")) {
-                    val q = query(f.optString("signatureCipher"))
+                if (!url.startsWith("https://") && client.requiresJs && (f.has("signatureCipher") || f.has("cipher"))) {
+                    val q = query(f.optString("signatureCipher").ifEmpty { f.optString("cipher") })
                     url = q["url"].orEmpty()
                     sig = q["s"]
                     sp = q["sp"] ?: "signature"

@@ -1033,17 +1033,20 @@ open class MainActivity : Activity() {
             resolveYt(t, id, null, then, onError)
             return
         }
-        wv.evaluateJavascript("(function(){try{var c=window.ytcfg&&ytcfg.get;return JSON.stringify({v:(c&&ytcfg.get('VISITOR_DATA'))||'',p:(c&&ytcfg.get('PLAYER_JS_URL'))||''})}catch(e){return ''}})()") { raw ->
+        wv.evaluateJavascript(YT_PAGE_JS) { raw ->
             val o = runCatching { JSONObject(JSONArray("[$raw]").getString(0)) }.getOrNull()
             val visitor = o?.optString("v")?.takeIf { it.matches(Regex("[A-Za-z0-9%_=-]{8,256}")) }
             val playerUrl = o?.optString("p")?.takeIf { it.startsWith("/s/player/") }
-            resolveYt(t, id, visitor, then, onError, playerUrl)
+            // The page switches videos without reloading: use its answer only when it is for this video.
+            val resp = o?.optJSONObject("r")?.takeIf { it.optJSONObject("videoDetails")?.optString("videoId") == id }
+            val state = resp?.let { YouTubeResolver.PageState(it.toString(), playerUrl, synchronized(ytPot) { ytPot[id] }, wv.settings.userAgentString) }
+            resolveYt(t, id, visitor, then, onError, playerUrl, state)
         }
     }
 
-    private fun resolveYt(t: PageTab, id: String, visitor: String?, then: ((YtEntry) -> Unit)?, onError: ((String) -> Unit)? = null, playerUrl: String? = null) {
+    private fun resolveYt(t: PageTab, id: String, visitor: String?, then: ((YtEntry) -> Unit)?, onError: ((String) -> Unit)? = null, playerUrl: String? = null, state: YouTubeResolver.PageState? = null) {
         app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val r = runCatching { YouTubeResolver.resolve(id, visitor, fresh = false, incognito = t.incognito, page = pageTransport(t), pagePlayerUrl = playerUrl) }
+            val r = runCatching { YouTubeResolver.resolve(id, visitor, fresh = false, incognito = t.incognito, page = pageTransport(t), pagePlayerUrl = playerUrl, pageState = state) }
             ui.post {
                 r.onSuccess { p ->
                     val e = YtEntry(id, p.title, YouTube.options(p))
@@ -1171,12 +1174,15 @@ open class MainActivity : Activity() {
     private val ytStreams = HashMap<String, LinkedHashMap<Int, PlayerCapture.Stream>>()
     private val ytStreamLogged = HashSet<String>()
     private val ytSabr = HashSet<String>()
+    private val ytPot = LinkedHashMap<String, String>()
 
     /** Network thread hop: every googlevideo.com request of a YouTube tab. */
     fun onPlayerStream(t: PageTab, url: String, method: String) {
         val id = YouTube.videoId(t.url) ?: return
         val st = PlayerCapture.parse(url, method)
         if (!url.substringBefore('?').endsWith("/videoplayback")) return // pings (generate_204) and the like
+        // TubeMate's method: the page player's proof of origin token, added to the page's own addresses.
+        PlayerCapture.potOf(url)?.let { p -> synchronized(ytPot) { ytPot[id] = p; if (ytPot.size > 20) ytPot.remove(ytPot.keys.first()) } }
         if (ytStreamLogged.add(id)) {
             val q = url.substringAfter('?', "")
             Diag.log(
@@ -2782,6 +2788,18 @@ open class MainActivity : Activity() {
 
         /** Chrome 131 was current in November 2024; anything older than this is a year or more behind. */
         private const val MIN_WEBVIEW_MAJOR = 138
+
+        /**
+         * Visitor id, player script path, and the page player's own response (TubeMate's method), cut to
+         * the parts the resolver reads. getPlayerResponse() follows in page video changes; the initial
+         * response is the fallback.
+         */
+        private const val YT_PAGE_JS = "(function(){try{var c=window.ytcfg&&ytcfg.get;var o={v:(c&&ytcfg.get('VISITOR_DATA'))||'',p:(c&&ytcfg.get('PLAYER_JS_URL'))||''};" +
+            "var pl=document.getElementById('movie_player')||document.querySelector('.html5-video-player');var r=null;" +
+            "try{r=pl&&pl.getPlayerResponse&&pl.getPlayerResponse();}catch(e){}if(!r)r=window.ytInitialPlayerResponse;" +
+            "if(r){var sd=r.streamingData||{},vd=r.videoDetails||{};o.r={playabilityStatus:r.playabilityStatus||{},videoDetails:{videoId:vd.videoId||'',title:vd.title||'',author:vd.author||'',lengthSeconds:vd.lengthSeconds||'0',isLive:!!vd.isLive}," +
+            "streamingData:{formats:sd.formats||[],adaptiveFormats:sd.adaptiveFormats||[],hlsManifestUrl:sd.hlsManifestUrl||'',serverAbrStreamingUrl:sd.serverAbrStreamingUrl?'1':undefined}};}" +
+            "return JSON.stringify(o);}catch(e){return ''}})()"
 
         /** The page player's own response, metadata only (status, title, formats, quality levels). */
         private const val YT_META_JS = "(function(){try{var p=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +

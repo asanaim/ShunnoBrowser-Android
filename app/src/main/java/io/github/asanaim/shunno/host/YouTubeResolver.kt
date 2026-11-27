@@ -34,8 +34,42 @@ object YouTubeResolver {
      * TV_SAMSUNG (through the page with the user's YouTube session when signed in, then directly),
      * whose URLs are unscrambled by [solver]. yt-dlp 2026.11.23 uses the same two clients.
      */
-    fun resolve(id: String, visitorData: String?, fresh: Boolean, incognito: Boolean = false, page: PageTransport? = null, pagePlayerUrl: String? = null): YouTube.Player {
+    /**
+     * What the YouTube page itself holds for the video: its player response, its player script path,
+     * the proof of origin token its player sent with its media requests, and its user agent.
+     */
+    class PageState(val response: String, val playerPath: String?, val pot: String?, val userAgent: String)
+
+    fun resolve(id: String, visitorData: String?, fresh: Boolean, incognito: Boolean = false, page: PageTransport? = null, pagePlayerUrl: String? = null, pageState: PageState? = null): YouTube.Player {
         if (!fresh) synchronized(cache) { cache[id]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { return it.second } }
+        // 0. TubeMate's method: the page's own answer, no separate request. Without the page player's
+        // proof of origin token (playback not started yet) its addresses may be refused, so it then
+        // comes last instead of first.
+        val s0 = solver
+        var pageTried = false
+        if (pageState != null && s0 != null && pageState.pot != null) {
+            pageTried = true
+            try {
+                return resolvePage(id, pageState, s0)
+            } catch (e: Exception) {
+                Diag.log("youtube", "$id page player response: ${e.javaClass.simpleName}: ${e.message}")
+                if ((e as? YouTube.UnavailableException)?.message?.startsWith("Live") == true) throw e
+            }
+        }
+        return try {
+            resolveSeparate(id, visitorData, incognito, page, pagePlayerUrl)
+        } catch (e: Exception) {
+            if (pageTried || pageState == null || s0 == null || (e as? YouTube.UnavailableException)?.message?.startsWith("Live") == true) throw e
+            try {
+                resolvePage(id, pageState, s0)
+            } catch (e2: Exception) {
+                Diag.log("youtube", "$id page player response (no token): ${e2.javaClass.simpleName}: ${e2.message}")
+                throw e
+            }
+        }
+    }
+
+    private fun resolveSeparate(id: String, visitorData: String?, incognito: Boolean, page: PageTransport?, pagePlayerUrl: String?): YouTube.Player {
         val first = if (tvOnly) IOException("VISIONOS skipped") else try {
             return resolveVisionos(id, visitorData, true, incognito, page)
         } catch (e: Exception) {
@@ -49,6 +83,30 @@ object YouTubeResolver {
             Diag.log("youtube", "$id tv: ${e.javaClass.simpleName}: ${e.message}")
             throw e as? YouTube.UnavailableException ?: first
         }
+    }
+
+    internal fun resolvePage(id: String, st: PageState, s: ChallengeSolver): YouTube.Player {
+        val counts = YouTube.formatCounts(st.response)
+        val p = YouTube.parsePlayer(st.response, YouTube.pageClient(st.userAgent))
+        Diag.log("youtube", "$id page player response: ${p.status} url=${counts.url} cipher=${counts.cipher} none=${counts.none} sabrUrl=${counts.sabr} pot=${st.pot != null} player=${st.playerPath != null}")
+        when {
+            p.status != "OK" -> throw YouTube.UnavailableException("YouTube says: ${p.reason ?: p.status.ifBlank { "unavailable" }}")
+            p.live -> throw YouTube.UnavailableException("Live streams cannot be downloaded while they are live.")
+            p.formats.isEmpty() -> throw IOException("no file addresses in the page's answer (SABR only)")
+        }
+        val path = YouTube.pagePlayerPath(st.playerPath) ?: throw IOException("page player script unknown")
+        val playerId = YouTube.playerIdFrom(path) ?: throw IOException("page player script unknown")
+        // Every script of one player build unscrambles alike (checked: phone and TV scripts of b485e332
+        // give identical answers); the TV script is the one the solver handles for every page kind
+        // (the desktop script is not), so it comes first and the page's own script is the fallback.
+        val js = runCatching { s.tvPlayer(playerId) }.getOrElse { s.pagePlayer(path) }
+        val n = YouTube.nChallenges(p)
+        val sig = YouTube.sigChallenges(p)
+        val (nOut, sOut) = if (n.isEmpty() && sig.isEmpty()) emptyMap<String, String>() to emptyMap() else s.solve(js, n, sig)
+        val solved = YouTube.withPot(YouTube.applySolutions(p, nOut, sOut), st.pot)
+        Diag.log("youtube", "$id page solved: n=${nOut.size}/${n.size} sig=${sOut.size}/${sig.size} formats=${solved.formats.size}/${p.formats.size}")
+        if (solved.formats.isEmpty()) throw IOException("page addresses could not be unscrambled")
+        return finish(id, solved)
     }
 
     private fun resolveTv(id: String, visitorData: String?, incognito: Boolean, page: PageTransport?, s: ChallengeSolver, pagePlayerUrl: String?): YouTube.Player {

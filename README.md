@@ -53,7 +53,9 @@ Every Windows v2.38.0 feature is listed with its Android status in
 - **YouTube downloads (TubeMate style):** on a video page the download pill and the Streams
   panel list every quality (up to 2160p, MP4 or WebM, plus Opus and AAC audio). Video and audio
   are fetched with the segmented engine and merged on the phone without re-encoding. A watch or
-  youtu.be link pasted into Downloads saves the best quality.
+  youtu.be link pasted into Downloads saves the best quality. Like TubeMate, Shunno first reads
+  the page player's own answer and token, so no separate request meets YouTube's "not a bot"
+  check. Signing in to YouTube in Shunno helps when YouTube refuses anyway.
 - **Downloads on other sites (IDM style):** media the page plays is detected; a tap on a video
   or the page download pill opens the list; HLS streams download 6 segments at a time
   and are saved as MP4. Vimeo is read from its player (DRM protected videos excluded).

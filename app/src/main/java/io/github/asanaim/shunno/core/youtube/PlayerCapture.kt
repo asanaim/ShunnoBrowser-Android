@@ -22,6 +22,14 @@ object PlayerCapture {
 
     private val SLICE_PARAMS = setOf("range", "rn", "rbuf", "ump", "srfvp", "alr", "cpn_sq")
 
+    /** The proof of origin token in a googlevideo.com media request's address (GET or SABR POST), if any. */
+    fun potOf(url: String): String? {
+        val u = runCatching { URI(url) }.getOrNull() ?: return null
+        if (u.host?.lowercase()?.endsWith(".googlevideo.com") != true) return null
+        val raw = u.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("pot=") }?.substringAfter('=') ?: return null
+        return runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrNull()?.takeIf { it.length in 16..4096 }
+    }
+
     /** Null for anything that is not a googlevideo.com media request. */
     fun parse(url: String, method: String = "GET"): Stream? {
         val u = runCatching { URI(url) }.getOrNull() ?: return null
