@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.2 (2026-11-27)
+
+### Fixed (from the owner's diagnostics)
+- YouTube answered "Sign in to confirm you're not a bot" to Shunno's separate player request on the
+  owner's connection (page and direct). Shunno now falls back to IDM style capture: the page's own
+  player (which passes YouTube's checks) is switched to the chosen quality, the file addresses it
+  requests are recorded, and the whole files are downloaded with the segmented engine and merged.
+  Videos streamed with SABR (YouTube's newer protocol, no file addresses) are reported as such.
+- YouTube pages are told AV1 is unsupported (as the h264ify extension does): Android 13's muxer
+  cannot write AV1, so captured streams are VP9 + Opus (saved as WebM) or H.264 + AAC.
+- Diagnostics record how the page player fetches media (method, SABR, parameters present).
+
 ## 1.0.1 (2026-11-27)
 
 ### Fixed (device test, third round)

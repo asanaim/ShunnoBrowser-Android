@@ -112,6 +112,10 @@ class PageClient(private val h: MainActivity, private val tab: PageTab) : WebVie
             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
         }
         if (!request.isForMainFrame && PageTab.isMediaUrl(url)) h.runOnUiThread { h.onNativeStream(tab, url) }
+        if (request.url.host?.endsWith(".googlevideo.com") == true) {
+            val method = request.method.orEmpty()
+            h.runOnUiThread { h.onPlayerStream(tab, url, method) }
+        }
         return null
     }
 

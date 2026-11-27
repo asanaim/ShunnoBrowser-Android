@@ -143,6 +143,25 @@
     } catch (e) {}
   }
 
+  // 7. YouTube: no AV1. Android's muxer cannot write AV1 (before Android 14), so a download of what
+  //    the player streams must be VP9 or H.264. YouTube then picks VP9 + Opus (saved as WebM).
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    try {
+      var noAv1 = function (t) { return typeof t === 'string' && /av01|av1/i.test(t); };
+      if (window.MediaSource && MediaSource.isTypeSupported) {
+        var its = MediaSource.isTypeSupported.bind(MediaSource);
+        MediaSource.isTypeSupported = function (t) { return noAv1(t) ? false : its(t); };
+      }
+      if (navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo) {
+        var di = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
+        navigator.mediaCapabilities.decodingInfo = function (cfg) {
+          var c = cfg && cfg.video && cfg.video.contentType;
+          return noAv1(c) ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false }) : di(cfg);
+        };
+      }
+    } catch (e) {}
+  }
+
   // Tab mute (Windows uses the engine's mute; Android WebView has none): media elements only.
   try {
     Object.defineProperty(window, '__shunnoSetMuted', {

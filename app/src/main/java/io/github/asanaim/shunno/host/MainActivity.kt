@@ -61,6 +61,7 @@ import io.github.asanaim.shunno.core.Hosts
 import io.github.asanaim.shunno.core.HttpsPolicy
 import io.github.asanaim.shunno.core.download.FileNames
 import io.github.asanaim.shunno.core.youtube.YouTube
+import io.github.asanaim.shunno.core.youtube.PlayerCapture
 import io.github.asanaim.shunno.core.media.Hls
 import io.github.asanaim.shunno.core.media.Vimeo
 import kotlinx.coroutines.launch
@@ -1086,7 +1087,18 @@ open class MainActivity : Activity() {
             ytCache[t.id]?.takeIf { it.id == ytId }?.let { e -> listYouTube(t, e); return }
             val wait = dialogBuilder().setTitle("YouTube").setMessage("Reading the available qualities…").setNegativeButton(android.R.string.cancel, null).show()
             chooser = wait
-            youtubeFor(t, { e -> if (wait.isShowing) { wait.dismiss(); listYouTube(t, e) } }, onError = { m -> if (wait.isShowing) wait.dismiss(); errorDialog("Couldn't read this video", m) })
+            if (ytBlocked.contains(ytId)) {
+                wait.dismiss()
+                captureChooser(t, ytId)
+                return
+            }
+            youtubeFor(t, { e -> if (wait.isShowing) { wait.dismiss(); listYouTube(t, e) } }, onError = { m ->
+                if (wait.isShowing) wait.dismiss()
+                // YouTube refused the separate request ("not a bot"): download what the page's own player gets.
+                Diag.log("youtube", "$ytId: separate request refused, using the page player's streams")
+                ytBlocked.add(ytId)
+                captureChooser(t, ytId)
+            })
             return
         }
         if (isVimeoPage(t)) {
@@ -1105,6 +1117,90 @@ open class MainActivity : Activity() {
             return
         }
         onFabStreams(t)
+    }
+
+    // ---- IDM style YouTube: the page player's own streams ----------------------------------------
+    private val ytBlocked = HashSet<String>()
+    private val ytStreams = HashMap<String, LinkedHashMap<Int, PlayerCapture.Stream>>()
+    private val ytStreamLogged = HashSet<String>()
+    private val ytSabr = HashSet<String>()
+
+    /** Network thread hop: every googlevideo.com request of a YouTube tab. */
+    fun onPlayerStream(t: PageTab, url: String, method: String) {
+        val id = YouTube.videoId(t.url) ?: return
+        val st = PlayerCapture.parse(url, method) ?: return
+        if (ytStreamLogged.add(id)) {
+            Diag.log("youtube", "$id player stream: method=$method sabr=${st.sabr} itag=${st.itag} mime=${st.mime} range=${st.hadRange} pot=${st.hasPot} n=${st.hasN} clen=${st.contentLength}")
+        }
+        if (st.sabr) {
+            ytSabr.add(id)
+            return
+        }
+        val m = ytStreams.getOrPut(id) { LinkedHashMap() }
+        m[st.itag] = st
+        if (ytStreams.size > 20) ytStreams.remove(ytStreams.keys.first())
+    }
+
+    private fun captureChooser(t: PageTab, id: String) {
+        t.webView?.evaluateJavascript(YT_META_JS) { raw ->
+            val o = runCatching { JSONObject(JSONArray("[$raw]").getString(0)) }.getOrNull()
+            val meta = o?.optJSONArray("f")?.let { runCatching { PlayerCapture.parseMeta(it.toString()) }.getOrNull() }.orEmpty()
+            Diag.log("youtube", "$id page player: status=${o?.optString("s")} formats=${meta.size} sabrUrl=${o?.optBoolean("sabr")} levels=${o?.optJSONArray("levels")}")
+            if (id in ytSabr) {
+                errorDialog("Can't download this video here", "On your connection YouTube streams this video with its newer protocol (SABR), which has no file addresses to save. Shunno cannot download it yet.")
+                return@evaluateJavascript
+            }
+            val heights = PlayerCapture.heights(meta).ifEmpty { listOf(1080, 720, 480, 360) }
+            val title = o?.optString("t").orEmpty().ifBlank { t.title }.removeSuffix(" - YouTube")
+            val labels = heights.map { "${it}p video" } + "Audio only"
+            chooser = dialogBuilder().setTitle(title.take(80))
+                .setItems(labels.toTypedArray()) { _, i -> captureDownload(t, id, title, meta, heights.getOrNull(i)) }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+    }
+
+    /** Switches the page player to [height] (null: audio only), waits for its file requests, downloads them. */
+    private fun captureDownload(t: PageTab, id: String, title: String, meta: List<PlayerCapture.Meta>, height: Int?) {
+        val q = PlayerCapture.qualityName(height ?: 144)
+        t.webView?.evaluateJavascript(YT_QUALITY_JS.replace("__Q__", q), null)
+        toast(if (height != null) "Preparing ${height}p…" else "Preparing audio…")
+        val heightOf = meta.associate { it.itag to it.height }
+        val started = System.currentTimeMillis()
+        fun attempt() {
+            val got = ytStreams[id].orEmpty().values
+            val audio = got.lastOrNull { it.isAudio }
+            val videos = got.filter { it.isVideo }
+            val exact = videos.lastOrNull { heightOf[it.itag] == height }
+            val waited = System.currentTimeMillis() - started
+            if (id in ytSabr) {
+                errorDialog("Can't download this video here", "On your connection YouTube streams this video with its newer protocol (SABR), which has no file addresses to save. Shunno cannot download it yet.")
+                return
+            }
+            val video = exact ?: if (waited > CAPTURE_WAIT_MS) videos.maxByOrNull { heightOf[it.itag] ?: 0 } else null
+            val ready = if (height == null) audio != null else video != null && audio != null
+            if (!ready) {
+                if (waited < CAPTURE_WAIT_MS + 3000) ui.postDelayed(::attempt, 500)
+                else {
+                    Diag.log("youtube", "$id capture timed out: streams=${got.map { "${it.itag}:${it.mime}" }}")
+                    errorDialog("Couldn't prepare the download", "The player did not load this quality. Let the video play for a few seconds, then try again.")
+                }
+                return
+            }
+            askNotificationPermission()
+            val safeTitle = title.ifBlank { "YouTube $id" }
+            if (height == null) {
+                val ext = if (audio!!.mime.contains("webm")) "webm" else "m4a"
+                app.downloads.enqueue(audio.url, g.defaultThreads, "https://m.youtube.com/", cookiesFor(t), "CHECK", null, t.incognito, "$safeTitle (audio).$ext", audio.mime, true)
+                toast("Downloading audio")
+            } else {
+                val h = heightOf[video!!.itag] ?: height
+                if (h != height) toast("${height}p was not offered by the player; saving ${h}p")
+                app.downloads.enqueueDash(video.url, audio!!.url, "$safeTitle (${h}p)", "https://m.youtube.com/", cookiesFor(t), t.incognito)
+                toast("Downloading ${h}p")
+            }
+            Diag.log("youtube", "$id capture download: video=${video?.itag} audio=${audio?.itag}")
+        }
+        ui.postDelayed(::attempt, 800)
     }
 
     private fun listYouTube(t: PageTab, e: YtEntry) {
@@ -2617,6 +2713,20 @@ open class MainActivity : Activity() {
             "mp4", "mkv", "webm", "mov", "m4v", "avi", "flv", "3gp", "ts", "m3u8", "mpd", "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus",
             "zip", "7z", "rar", "tar", "gz", "xz", "iso", "apk", "exe", "msi", "dmg", "deb", "pdf", "epub", "torrent",
         )
+
+        private const val CAPTURE_WAIT_MS = 12_000L
+
+        /** The page player's own response, metadata only (status, title, formats, quality levels). */
+        private const val YT_META_JS = "(function(){try{var p=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
+            "var r=(p&&p.getPlayerResponse&&p.getPlayerResponse())||window.ytInitialPlayerResponse;if(!r)return '';var sd=r.streamingData||{};" +
+            "return JSON.stringify({s:(r.playabilityStatus||{}).status||'',t:(r.videoDetails||{}).title||document.title," +
+            "f:(sd.adaptiveFormats||[]).map(function(f){return {itag:f.itag,mimeType:f.mimeType||'',height:f.height||0,fps:f.fps||0,contentLength:f.contentLength||''};})," +
+            "sabr:!!sd.serverAbrStreamingUrl,levels:(p&&p.getAvailableQualityLevels)?p.getAvailableQualityLevels():[]});}catch(e){return '';}})()"
+
+        /** Asks the page player for a quality and keeps it playing so it requests that file. */
+        private const val YT_QUALITY_JS = "(function(){var q='__Q__';var p=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
+            "try{if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange(q,q);if(p&&p.setPlaybackQuality)p.setPlaybackQuality(q);}catch(e){}" +
+            "var v=document.querySelector('video');if(v&&v.paused){var r=v.play();if(r&&r.catch)r.catch(function(){});}})()"
 
         /** Fills the page with its main video for Picture-in-Picture; returns "width,height" or "". */
         private const val PIP_ON_JS = "(function(){var vs=[].slice.call(document.querySelectorAll('video'));" +
