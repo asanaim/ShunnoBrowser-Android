@@ -151,6 +151,7 @@ open class MainActivity : Activity() {
         app.downloads.queueFinished = { ui.post { onQueueFinished() } }
         restoreTabs(intent)
         registerNetwork()
+        registerPipReceiver()
         registerBack()
         ui.postDelayed(::archiveTick, ARCHIVE_TICK_MS)
         if (isPrimary && Diag.takeCrashNotice()) toast("Shunno closed unexpectedly last time. To report it: Settings, Diagnostics, Share.")
@@ -190,6 +191,7 @@ open class MainActivity : Activity() {
         t.playingVideo = playing && video
         if (video && ratio != null) t.videoRatio = ratio
         if (!changed) return
+        if (inPip && t === activeTab) runCatching { setPictureInPictureParams(pipParams(t.videoRatio).build()) } // play/pause icon
         Diag.log("media", "${Hosts.hostOf(t.url)} playing=$playing audible=$audible video=$video foreground=$inForeground")
         onAudioState(t)
         updateAutoPip()
@@ -228,6 +230,7 @@ open class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(pipReceiver) }
         if (mediaTab != null) stopMedia()
         app.unregister(this)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) }
@@ -1273,6 +1276,12 @@ open class MainActivity : Activity() {
             return
         }
         val labels = e.options.map { o -> if (o.bytes > 0) "${o.label}   ${Support.size(o.bytes)}" else o.label }
+        // Only the combined file (video with sound, usually 360p): the separate quality files are
+        // streamed with SABR on this connection and have no address to save.
+        if (e.options.none { !it.audioOnly && it.itags.size == 2 }) {
+            Diag.log("youtube", "${e.id} only combined formats offered: ${e.options.map { it.label }}")
+            toast("YouTube offers only this quality to download here. Signing in to YouTube in Shunno may unlock the others.")
+        }
         chooser = dialogBuilder().setTitle(e.title.take(80))
             .setItems(labels.toTypedArray()) { _, i ->
                 val o = e.options[i]
@@ -1300,6 +1309,21 @@ open class MainActivity : Activity() {
      * An Android System WebView far behind current Chrome misses crash and security fixes (the owner's
      * phone ran 131, from November 2024, two years old). Asked once per installed WebView version.
      */
+    /** Private tabs keep their cookies and storage in a separate WebView profile; older WebViews have none. */
+    private fun privateUnsupported() {
+        val pkg = WebView.getCurrentWebViewPackage()
+        Diag.log("private", "no WebView profile support: ${pkg?.packageName} ${pkg?.versionName}")
+        drawerOpen = false; layoutViews()
+        dialogBuilder().setTitle("Private tabs are not available")
+            .setMessage("A private tab keeps its cookies, logins and site data apart from your other tabs and deletes them when it closes. Android System WebView ${pkg?.versionName ?: ""} on this device cannot keep them apart, so Shunno does not open a tab that only looks private. Update Android System WebView in Google Play, then try again.")
+            .setPositiveButton("Open Google Play") { _, _ ->
+                val id = pkg?.packageName ?: "com.google.android.webview"
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, "market://details?id=$id".toUri())) }
+                    .onFailure { activeTab?.let { navigate(it, "https://play.google.com/store/apps/details?id=$id") } }
+            }
+            .setNegativeButton("OK", null).show()
+    }
+
     private fun checkWebViewVersion() {
         val pkg = WebView.getCurrentWebViewPackage() ?: return
         val major = pkg.versionName?.substringBefore('.')?.toIntOrNull() ?: return
@@ -1691,7 +1715,7 @@ open class MainActivity : Activity() {
             }
             cmd == "NEW_INCOGNITO" && !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ->
                 // Never fall back to a normal tab: the user would believe they are private.
-                menuNote = "Private tabs need a newer Android System WebView. Update it from Google Play."
+                privateUnsupported()
             cmd == "NEW_TAB" || cmd == "NEW_INCOGNITO" -> {
                 evalChrome("window.__showHomeNow && window.__showHomeNow()")
                 newTab(Store.NEWTAB, cmd == "NEW_INCOGNITO")
@@ -1734,7 +1758,8 @@ open class MainActivity : Activity() {
             cmd.startsWith("SET_SEARCH_ENGINE:") -> arg(cmd).toIntOrNull()?.takeIf { it in g.searchEngines.indices }?.let { g.activeSearchEngine = it; app.store.saveGlobal() }
             cmd.startsWith("ADD_SEARCH_ENGINE:") -> arg(cmd).split('|', limit = 2).takeIf { it.size == 2 }?.let { (n, u) ->
                 var q = u.trim()
-                if (n.isNotBlank() && q.startsWith("http")) {
+                if (SearchEngineEntry.isBlocked(q)) menuNote = "Bing is not available in Shunno."
+                else if (n.isNotBlank() && q.startsWith("http")) {
                     if (!q.contains("%s")) q += "%s"
                     g.searchEngines.add(SearchEngineEntry(n.trim(), q))
                     g.activeSearchEngine = g.searchEngines.size - 1
@@ -2421,7 +2446,30 @@ open class MainActivity : Activity() {
 
     private fun pipParams(ratio: Rational?): PictureInPictureParams.Builder {
         val r = ratio?.takeIf { it.toFloat() in 0.42f..2.38f } ?: Rational(16, 9)
-        return PictureInPictureParams.Builder().setAspectRatio(r)
+        return PictureInPictureParams.Builder().setAspectRatio(r).setActions(listOf(pipPlayAction()))
+    }
+
+    /** The PiP window's play/pause button (Android shows only actions the app supplies). */
+    private fun pipPlayAction(): android.app.RemoteAction {
+        val playing = activeTab?.playingAudio == true
+        val pi = android.app.PendingIntent.getBroadcast(this, 7, Intent(PIP_TOGGLE).setPackage(packageName),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        val icon = android.graphics.drawable.Icon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+        val label = if (playing) "Pause" else "Play"
+        return android.app.RemoteAction(icon, label, label, pi)
+    }
+
+    private val pipReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: Intent) {
+            if (i.action != PIP_TOGGLE || !inPip) return // every window registers; only the one in PiP acts
+            activeTab?.webView?.evaluateJavascript(PIP_TOGGLE_JS, null)
+        }
+    }
+
+    private fun registerPipReceiver() {
+        val f = android.content.IntentFilter(PIP_TOGGLE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(pipReceiver, f, RECEIVER_NOT_EXPORTED)
+        else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(pipReceiver, f)
     }
 
     private fun enterPip(ratio: Rational?) {
@@ -2455,6 +2503,9 @@ open class MainActivity : Activity() {
         val t = activeTab
         if (isInPictureInPictureMode) {
             if (customView == null) t?.webView?.evaluateJavascript(PIP_ON_JS, null)
+            // Sites (YouTube) may pause when the player is resized into the PiP window: a video that
+            // was playing keeps playing. The PiP play/pause button covers a deliberate pause.
+            if (t?.playingAudio == true) for (ms in longArrayOf(500, 1500)) ui.postDelayed({ if (inPip && activeTab === t) t.webView?.evaluateJavascript(PIP_RESUME_JS, null) }, ms)
         } else {
             t?.webView?.evaluateJavascript(PIP_OFF_JS, null)
         }
@@ -2824,6 +2875,10 @@ open class MainActivity : Activity() {
             "v.classList.add('__shunno_pip_v');for(var e=v.parentElement;e;e=e.parentElement)e.classList.add('__shunno_pip_anc');" +
             "return (v.videoWidth||16)+','+(v.videoHeight||9);})()"
 
+        const val PIP_TOGGLE = "io.github.asanaim.shunno.PIP_TOGGLE"
+        private const val PIP_MAIN = "var vs=[].slice.call(document.querySelectorAll('video'));vs.sort(function(a,b){var pa=a.paused?0:1,pb=b.paused?0:1;if(pa!==pb)return pb-pa;var ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();return rb.width*rb.height-ra.width*ra.height;});var v=vs[0];"
+        private const val PIP_TOGGLE_JS = "(function(){$PIP_MAIN if(!v)return;if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}else v.pause();})()"
+        private const val PIP_RESUME_JS = "(function(){$PIP_MAIN if(v&&v.paused&&!v.ended){var p=v.play();if(p&&p.catch)p.catch(function(){});}})()"
         private const val PIP_OFF_JS = "(function(){var s=document.getElementById('__shunno_pip_css');if(s)s.remove();" +
             "document.querySelectorAll('.__shunno_pip_v,.__shunno_pip_anc').forEach(function(e){e.classList.remove('__shunno_pip_v','__shunno_pip_anc');});})()"
 

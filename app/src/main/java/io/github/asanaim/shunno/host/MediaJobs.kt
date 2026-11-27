@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import android.webkit.CookieManager
 import io.github.asanaim.shunno.core.Hosts
 import io.github.asanaim.shunno.core.download.DownloadSink
+import io.github.asanaim.shunno.core.download.FileNames
 import io.github.asanaim.shunno.core.youtube.YouTube
 import io.github.asanaim.shunno.core.media.Hls
 import kotlinx.coroutines.Deferred
@@ -38,6 +39,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 object MediaJobs {
     private const val MAX_PLAYLIST = 8 * 1024 * 1024
+    const val DEFAULT_YT_NAME = "YouTube video.mp4"
 
     lateinit var appContext: Context
 
@@ -190,7 +192,15 @@ object MediaJobs {
         }
     }
 
-    private suspend fun youtubeWith(d: Downloads, t: DlTask, cookies: CookieManager, id: String, itags: List<Int>, player: YouTube.Player) {
+    private suspend fun youtubeWith(d: Downloads, t: DlTask, cookies: CookieManager, id: String, spec: List<Int>, player: YouTube.Player) {
+        // "0": best quality on offer now (a page address sent to the downloader).
+        val best = if (spec == listOf(0)) YouTube.best(YouTube.options(player)) ?: throw IOException("YouTube offered no downloadable formats for this video.") else null
+        val itags = best?.itags ?: spec
+        // Downloads started without a name (stream list, link menu) take the video's title.
+        if (t.savedPath == null && t.fileName == DEFAULT_YT_NAME) {
+            val o = best ?: YouTube.options(player).firstOrNull { it.itags == itags }
+            t.fileName = FileNames.sanitize(if (o != null) YouTube.fileName(player.title, o) else "${player.title}.mp4")
+        }
         if (itags == listOf(YouTube.HLS_ITAG)) {
             hls(d, t, cookies, master = player.hlsManifestUrl ?: throw IOException("YouTube no longer offers the HLS stream for this video."))
             return

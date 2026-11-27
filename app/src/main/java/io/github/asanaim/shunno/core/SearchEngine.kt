@@ -16,7 +16,6 @@ data class SearchEngine(val id: String, val name: String, val template: String) 
             SearchEngine("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q=%s"),
             SearchEngine("google", "Google", "https://www.google.com/search?q=%s"),
             SearchEngine("startpage", "Startpage", "https://www.startpage.com/do/search?q=%s"),
-            SearchEngine("bing", "Bing", "https://www.bing.com/search?q=%s"),
             SearchEngine("youtube", "YouTube", "https://www.youtube.com/results?search_query=%s"),
         )
 

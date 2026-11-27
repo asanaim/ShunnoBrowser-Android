@@ -9,6 +9,14 @@ import java.io.File
 /** Mirrors the Windows `state.rs` types. Field names match the JSON the Windows UI reads. */
 class SearchEngineEntry(var name: String, var queryUrl: String) {
     fun json(): JSONObject = JSONObject().put("name", name).put("query_url", queryUrl)
+
+    companion object {
+        /** Bing is removed for good (owner's decision, 1.0.8): never listed, restored or added. */
+        fun isBlocked(url: String): Boolean {
+            val h = runCatching { java.net.URI(url.replace("%s", "q")).host }.getOrNull()?.lowercase() ?: return false
+            return h == "bing.com" || h.endsWith(".bing.com")
+        }
+    }
 }
 
 class QuickShortcut(var title: String, var url: String) {
@@ -57,7 +65,6 @@ class GlobalSettings {
         SearchEngineEntry("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
         SearchEngineEntry("Google", "https://www.google.com/search?q=%s"),
         SearchEngineEntry("Startpage", "https://www.startpage.com/do/search?q=%s"),
-        SearchEngineEntry("Bing", "https://www.bing.com/search?q=%s"),
         SearchEngineEntry("YouTube", "https://www.youtube.com/results?search_query=%s"),
     )
 
@@ -114,15 +121,19 @@ class GlobalSettings {
         }
         defaultThreads = o.optInt("default_threads", defaultThreads).coerceIn(1, 32)
         speedLimitBps = o.optLong("speed_limit_bps", speedLimitBps).coerceAtLeast(0)
+        var active = o.optInt("active_search_engine", 0)
         o.optJSONArray("search_engines")?.let { a ->
-            val list = (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { SearchEngineEntry(it.optString("name"), it.optString("query_url")) } }
-                .filter { it.name.isNotBlank() && it.queryUrl.startsWith("http") }
+            val all = (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { SearchEngineEntry(it.optString("name"), it.optString("query_url")) } }
+            // Saved lists lose Bing; the active choice follows its engine (Bing itself falls back to the first).
+            val activeUrl = all.getOrNull(active)?.queryUrl
+            val list = all.filter { it.name.isNotBlank() && it.queryUrl.startsWith("http") && !SearchEngineEntry.isBlocked(it.queryUrl) }
             if (list.isNotEmpty()) {
                 searchEngines.clear()
                 searchEngines.addAll(list)
+                active = list.indexOfFirst { it.queryUrl == activeUrl }.coerceAtLeast(0)
             }
         }
-        activeSearchEngine = o.optInt("active_search_engine", 0).coerceIn(0, searchEngines.size - 1)
+        activeSearchEngine = active.coerceIn(0, searchEngines.size - 1)
     }
 
     companion object {

@@ -219,6 +219,9 @@ class Downloads(private val context: Context, private val store: Store, private 
             }
         }
         if (!Hosts.isHttpUrl(url)) return
+        // A YouTube page address (from a link menu or the paste box) is the video, never the page's
+        // HTML: it becomes a YouTube download of the best quality ("0").
+        if (kind == DlTask.KIND_HTTP && YouTube.parseSpec(url) == null) YouTube.videoId(url)?.let { url = YouTube.specUrl(it, "0") }
         if (kind == DlTask.KIND_HTTP && YouTube.parseSpec(url) != null) kind = DlTask.KIND_YT
         synchronized(lock) {
             val existing = tasks.firstOrNull { it.url == url && it.status != "FAILED" }
@@ -234,7 +237,7 @@ class Downloads(private val context: Context, private val store: Store, private 
             if (kind == DlTask.KIND_HTTP && (path.endsWith(".m3u8") || mime?.contains("mpegurl", ignoreCase = true) == true)) kind = DlTask.KIND_HLS
             val name = suggestedName?.let(FileNames::sanitize) ?: FileNames.resolve(url, null, mime) { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
                 .let { if (kind == DlTask.KIND_HLS) it.replace(Regex("\\.m3u8$", RegexOption.IGNORE_CASE), ".ts") else it }
-            val t = DlTask(nextId++, url, if (kind == DlTask.KIND_YT) suggestedName?.let(FileNames::sanitize) ?: "YouTube video.mp4" else name, kind).apply {
+            val t = DlTask(nextId++, url, if (kind == DlTask.KIND_YT) suggestedName?.let(FileNames::sanitize) ?: MediaJobs.DEFAULT_YT_NAME else name, kind).apply {
                 this.threads = threads.coerceIn(1, SegmentPlanner.MAX_CONNECTIONS)
                 this.referer = referer
                 this.mime = mime

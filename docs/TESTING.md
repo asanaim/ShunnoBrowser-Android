@@ -30,10 +30,13 @@ Record device, Android and WebView versions.
 - [ ] Long press a link: menu; open in new tab stays in the background.
 - [ ] PiP: pill PiP button, toolbar PiP, home gesture while a video plays (Android 12+): video fills the PiP window; closing PiP restores the page.
 - [ ] Mobile Site off on a site: desktop layout loads once, no flicker; on again: mobile layout.
-- [ ] Controls, 📍 Address Bar, Bottom: toolbar moves to the bottom, page fills above it, Controls panel opens above the toolbar; Top restores it; the choice survives a restart.
+- [ ] Bottom mode: Menu, Downloads, bookmark star and the search engine logo open upward, caret pointing at the button.
+- [ ] PiP on a playing YouTube video: keeps playing; the PiP window has a play/pause button that works.
+- [ ] Private tab button: opens a private tab, or (old WebView) a dialog explaining why not.
+- [ ] Controls, 📍 Address bar, Bottom: toolbar moves to the bottom, page fills above it, Controls panel opens above the toolbar; Top restores it; the choice survives a restart.
 - [ ] Tap a video on a video site: download pill; the pill lists streams; HLS stream saves as MP4 with sound.
 - [ ] Vimeo: a non DRM video downloads with sound; a DRM video says it is protected.
-- [ ] Bing result to utorrent.com and bittorrent.com: no restart; if the page engine crashes, only that tab shows "This page stopped working".
+- [ ] A search result (DuckDuckGo or Google) to utorrent.com and bittorrent.com: no restart; if the page engine crashes, only that tab shows "This page stopped working".
 - [ ] Settings, Diagnostics, Share: report lists device, WebView version, recent errors.
 - [ ] `http://neverssl.com`: HTTPS warning and continue; `https://expired.badssl.com`: no bypass.
 - [ ] Airplane mode: offline page; network back: page reloads.

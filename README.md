@@ -59,8 +59,9 @@ Every Windows v2.38.0 feature is listed with its Android status in
 - **Downloads on other sites (IDM style):** media the page plays is detected; a tap on a video
   or the page download pill opens the list; HLS streams download 6 segments at a time
   and are saved as MP4. Vimeo is read from its player (DRM protected videos excluded).
-- **Address bar position:** top (default) or bottom, set in Controls, 📍 Address Bar. In bottom
-  mode the toolbar and tab strip sit at the bottom and panels open upward from it.
+- **Address bar position:** top (default) or bottom, set in Controls, 📍 Address bar. In bottom
+  mode the toolbar and tab strip sit at the bottom and every popover opens upward from its
+  button.
 - **Background play:** a playing tab keeps playing when you switch tabs, leave the app or lock
   the screen, with lock screen and notification controls.
 - **Tablets and Chromebooks:** the Windows desktop layout from 600 dp up, mouse right click and

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.8 (2026-11-28)
+
+### Changed
+- Address bar at the bottom: Menu, Downloads, Library, the bookmark popup and the search engine
+  menu open upward from their button, with the caret pointing down at it (Firefox style).
+- Controls rearranged for a phone: actions in an even 3 column grid; "Address bar" and "Auto
+  close" share one row; card order Controls, Site, Search Engines, User Scripts, Diagnostics.
+- User Scripts card explains what a user script is; its button reads "Add Script".
+- Picture in Picture: a play/pause button in the PiP window; a video that was playing is resumed
+  if the site pauses it while the window shrinks.
+- YouTube: a YouTube page address sent to the downloader (link menu, paste box) downloads the
+  video at the best quality offered instead of the page's HTML; downloads started from the
+  stream list are named after the video. When YouTube offers only the combined file (usually
+  360p), the chooser says so.
+- Private tab: when Android System WebView cannot keep private data apart, a dialog explains it
+  and offers Google Play, instead of a note hidden in Controls.
+
+### Removed
+- Bing: removed from the search engines for good (also from saved lists; cannot be added back).
+
 ## 1.0.7 (2026-11-27)
 
 ### Added
