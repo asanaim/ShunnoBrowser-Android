@@ -114,6 +114,35 @@
     } catch (e) {}
   }
 
+  // 5. Media state for background play and Picture-in-Picture, on every change that matters:
+  //    m.youtube.com starts muted and is unmuted by a tap, which fires volumechange, not play.
+  if (top) {
+    var last = '';
+    var report2 = function () {
+      var m = Array.prototype.filter.call(document.querySelectorAll('video,audio'), function (x) { return !x.paused && !x.ended; });
+      var v = m.filter(function (x) { return x.tagName === 'VIDEO' && x.videoWidth > 0; })[0];
+      var st = JSON.stringify({ p: m.length > 0, a: m.some(function (x) { return !x.muted && x.volume > 0; }), v: !!v, w: v ? v.videoWidth : 16, h: v ? v.videoHeight : 9 });
+      if (st !== last) { last = st; send('MEDIA_STATE:' + st); }
+    };
+    ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied', 'loadedmetadata'].forEach(function (ev) {
+      document.addEventListener(ev, function () { setTimeout(report2, 0); }, true);
+    });
+  }
+
+  // 6. Background play on YouTube, as Brave does: the page must never learn it is hidden or unfocused.
+  if ('__SHUNNO_BG__' === 'true' && /(^|\.)youtube\.com$/.test(location.hostname)) {
+    try {
+      Object.defineProperty(document, 'webkitHidden', { get: function () { return false; }, configurable: true });
+      Object.defineProperty(document, 'webkitVisibilityState', { get: function () { return 'visible'; }, configurable: true });
+      document.hasFocus = function () { return true; };
+      ['webkitvisibilitychange', 'pagehide', 'freeze'].forEach(function (ev) {
+        window.addEventListener(ev, function (e) { e.stopImmediatePropagation(); }, true);
+        document.addEventListener(ev, function (e) { e.stopImmediatePropagation(); }, true);
+      });
+      window.addEventListener('blur', function (e) { if (e.target === window) e.stopImmediatePropagation(); }, true);
+    } catch (e) {}
+  }
+
   // Tab mute (Windows uses the engine's mute; Android WebView has none): media elements only.
   try {
     Object.defineProperty(window, '__shunnoSetMuted', {

@@ -180,7 +180,17 @@ object MediaJobs {
     suspend fun youtube(d: Downloads, t: DlTask, cookies: CookieManager) {
         val (id, itags) = YouTube.parseSpec(t.url) ?: throw IOException("Not a YouTube download")
         t.segmentMap = "[Resolving]"
-        val player = YouTubeResolver.resolve(id, null, fresh = true)
+        try {
+            youtubeWith(d, t, cookies, id, itags, YouTubeResolver.forDownload(id, forceFresh = false))
+        } catch (e: io.github.asanaim.shunno.core.download.HttpStatusException) {
+            if (e.code != 403) throw e
+            Diag.log("youtube", "$id: media URL refused (403), asking YouTube again")
+            t.segState = null
+            youtubeWith(d, t, cookies, id, itags, YouTubeResolver.forDownload(id, forceFresh = true))
+        }
+    }
+
+    private suspend fun youtubeWith(d: Downloads, t: DlTask, cookies: CookieManager, id: String, itags: List<Int>, player: YouTube.Player) {
         if (itags == listOf(YouTube.HLS_ITAG)) {
             hls(d, t, cookies, master = player.hlsManifestUrl ?: throw IOException("YouTube no longer offers the HLS stream for this video."))
             return

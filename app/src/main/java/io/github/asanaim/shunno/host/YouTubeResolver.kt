@@ -79,6 +79,22 @@ object YouTubeResolver {
         }
     }
 
+    /**
+     * For a download job: the answer the page already obtained when it is recent (media URLs stay
+     * valid for hours, and the page's request passed YouTube's checks), otherwise a new one; the
+     * recent answer is also the fallback when a new request fails.
+     */
+    fun forDownload(id: String, forceFresh: Boolean): YouTube.Player {
+        val cached = synchronized(cache) { cache[id] }
+        val age = cached?.let { System.currentTimeMillis() - it.first } ?: Long.MAX_VALUE
+        if (!forceFresh && cached != null && age < 2 * 60 * 60 * 1000L) return cached.second
+        return try {
+            resolve(id, null, fresh = true)
+        } catch (e: Exception) {
+            if (cached != null && age < 5 * 60 * 60 * 1000L && !forceFresh) cached.second else throw e
+        }
+    }
+
     private fun finish(id: String, p: YouTube.Player): YouTube.Player {
         synchronized(cache) {
             cache[id] = System.currentTimeMillis() to p

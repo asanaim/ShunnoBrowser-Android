@@ -175,8 +175,15 @@ object YouTube {
 
     private fun fpsTag(fps: Int) = if (fps > 30) fps.toString() else ""
 
-    /** Windows "Best quality": highest resolution, H.264 MP4 preferred at equal height and frame rate. */
-    fun best(options: List<Option>): Option? = options.filter { !it.audioOnly }.maxWithOrNull(compareBy<Option>({ it.height }, { it.fps }, { it.ext == "mp4" }))
+    /**
+     * Windows "Best quality", as TubeMate picks it: the highest H.264 MP4 (up to 1080p on YouTube), which
+     * every Android phone merges and plays. WebM (VP9, 1440p and up) only when there is no MP4.
+     */
+    fun best(options: List<Option>): Option? {
+        val video = options.filter { !it.audioOnly }
+        return video.filter { it.ext == "mp4" }.maxWithOrNull(compareBy<Option>({ it.height }, { it.fps }))
+            ?: video.maxWithOrNull(compareBy<Option>({ it.height }, { it.fps }))
+    }
 
     /** Windows "Audio, original quality": highest bitrate audio track, no conversion. */
     fun bestAudio(options: List<Option>): Option? = options.firstOrNull { it.audioOnly }

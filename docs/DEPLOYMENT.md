@@ -15,14 +15,19 @@ only updates an app with the key it was first signed with.
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`; update `CHANGELOG.md`.
 2. `./gradlew lintDebug testDebugUnitTest assembleRelease` and the UI tests.
 3. `scripts/verify-apk.sh app/build/outputs/apk/release/app-release.apk`.
-4. Tag `vX.Y.Z`, create a GitHub release for the tag, attach the APK (file name must end in
-   `.apk`). Add its SHA-256 to the notes.
+4. Push the tag `vX.Y.Z`. `.github/workflows/release.yml` builds, signs and publishes the release
+   with `ShunnoBrowser.apk` (stable name: the README link
+   `releases/latest/download/ShunnoBrowser.apk` always serves it), a versioned copy and the
+   SHA-256. It needs the repository secrets `SHUNNO_KEYSTORE_BASE64` (`base64 -w0 your.jks`),
+   `SHUNNO_KEYSTORE_PASSWORD`, `SHUNNO_KEY_ALIAS` and `SHUNNO_KEY_PASSWORD`; without them it does
+   nothing, and a release can be published by hand with the same three files
+   (`gh release create vX.Y.Z ShunnoBrowser.apk ... --latest`).
 
 Installed copies find the release through `api.github.com/repos/asanaim/ShunnoBrowser-Android/releases/latest`
 (daily when Auto Update is on, or Check for Updates), download it, check the signing certificate,
 and offer to install.
 
-CI builds every push but never signs or publishes.
+CI (`ci.yml`) builds every push but never signs or publishes; only a version tag publishes.
 
 ## Installing
 

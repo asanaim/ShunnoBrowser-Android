@@ -3,8 +3,15 @@
 The Android edition of [Shunno Browser for Windows](https://github.com/asanaim/ShunnoBrowser):
 the same interface, the same features where Android allows them, in a **339 KB** APK.
 
-Status: **1.0.0, not yet released.** Lint, 37 JVM tests and 21 UI integration checks pass; it has
-not yet been run on a phone (see [Known limitations](#known-limitations)).
+## Download
+
+**[Download the latest APK](https://github.com/asanaim/ShunnoBrowser-Android/releases/latest/download/ShunnoBrowser.apk)**
+(Android 10 or later). This link always serves the newest release. Each release also lists a
+versioned APK and its SHA-256 on the [Releases page](https://github.com/asanaim/ShunnoBrowser-Android/releases).
+Installed copies update themselves from the same place.
+
+Status: **1.0.1, preview quality.** Lint, JVM tests and UI integration checks pass; device testing
+by the owner is in progress (see [Known limitations](#known-limitations)).
 
 ## How it is built
 

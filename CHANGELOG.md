@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.1 (2026-11-27)
+
+### Fixed (device test, third round)
+- Background play stopped after leaving the app: m.youtube.com starts videos muted, and the
+  unmute (a volume change, not a new play) was never seen, so the video counted as silent, no
+  media service started, and Android froze the app. Media state now follows play, pause and
+  volume changes; YouTube also never learns it is hidden or unfocused (as in Brave).
+- A page calling window.close() on the last tab closed the browser; it now leaves a start page.
+  The close is deferred (closing inside the page's own callback can crash the engine).
+- Every page callback, including the network thread request handler, logs an error instead
+  of closing the app.
+
+### Changed
+- YouTube, TubeMate style: the download button and the pill's "this video" row open a quality
+  list; errors show in a dialog with Share Diagnostics. Best quality is the highest H.264 MP4
+  (every phone can merge and play it). Downloads reuse the page's recent player answer and ask
+  YouTube again once when a media URL is refused.
+- Direct download link: releases carry `ShunnoBrowser.apk` (signed release build).
+
 ## 1.0.0 (unreleased)
 
 Rebuilt to the owner's direction: same features and interface as Shunno Browser for Windows

@@ -100,14 +100,21 @@ class YouTubeTest {
 
     @Test fun bestPicksHeightThenFrameRate() {
         val opts = YouTube.options(YouTube.parsePlayer(player()))
-        assertEquals(2160, YouTube.best(opts)!!.height)
+        // TubeMate style: the best H.264 MP4 (every phone merges and plays it), not 2160p VP9 WebM.
+        assertEquals(listOf(299, 140), YouTube.best(opts)!!.itags)
+        assertEquals(2160, YouTube.best(opts.filter { it.ext != "mp4" })!!.height) // WebM only when there is no MP4
         val noUhd = opts.filter { it.height != 2160 }
         assertEquals(listOf(299, 140), YouTube.best(noUhd)!!.itags)
         val same = listOf(
             YouTube.Option("720p MP4", listOf(136, 140), "mp4", -1, false, 720, 30),
             YouTube.Option("720p60 WEBM", listOf(302, 251), "webm", -1, false, 720, 60),
         )
-        assertEquals(60, YouTube.best(same)!!.fps)
+        assertEquals("mp4", YouTube.best(same)!!.ext) // MP4 wins over a smoother WebM
+        val mp4s = listOf(
+            YouTube.Option("720p MP4", listOf(136, 140), "mp4", -1, false, 720, 30),
+            YouTube.Option("720p60 MP4", listOf(298, 140), "mp4", -1, false, 720, 60),
+        )
+        assertEquals(60, YouTube.best(mp4s)!!.fps)
         assertEquals(listOf(251), YouTube.bestAudio(opts)!!.itags)
         val name = YouTube.fileName("Me at the zoo", noUhd.first { it.itags == listOf(299, 140) })
         assertEquals("Me at the zoo (1080p60_MP4).mp4", name)

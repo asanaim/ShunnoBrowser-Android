@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.asanaim.shunno"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     buildFeatures {
@@ -80,6 +80,8 @@ kotlin { jvmToolchain(21) }
 
 tasks.withType<Test>().configureEach {
     System.getProperty("shunno.lists")?.let { systemProperty("shunno.lists", it) }
+    System.getProperty("shunno.live")?.let { systemProperty("shunno.live", it) }
+    System.getProperty("shunno.urls")?.let { systemProperty("shunno.urls", it) }
     testLogging { showStandardStreams = true }
 }
 

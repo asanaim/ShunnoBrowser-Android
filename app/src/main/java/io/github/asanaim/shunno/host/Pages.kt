@@ -96,7 +96,14 @@ class PageTab(val id: Long, var url: String, var title: String, val incognito: B
 class PageClient(private val h: MainActivity, private val tab: PageTab) : WebViewClient() {
 
     /** Network thread. Windows `WebResourceRequested`: ad and tracker blocking plus the stream sniffer. */
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = try {
+        intercept(request)
+    } catch (e: Exception) {
+        Diag.error("intercept", e) // network thread: an exception here would end the app
+        null
+    }
+
+    private fun intercept(request: WebResourceRequest): WebResourceResponse? {
         val url = request.url.toString()
         val scheme = request.url.scheme
         if (scheme != "http" && scheme != "https") return null
@@ -140,71 +147,107 @@ class PageClient(private val h: MainActivity, private val tab: PageTab) : WebVie
         }
     }
 
-    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-        if (url == "about:blank" && tab.internalFor != null) return
+    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = guard("pageStarted") {
+        if (url == null || url == "about:blank" && tab.internalFor != null) return@guard
         tab.internalFor = null
         h.onPageStarted(tab, url)
     }
 
-    override fun onPageFinished(view: WebView, url: String) {
-        if (tab.internalFor == null && url != "about:blank") h.onPageFinished(tab, url, view.title.orEmpty())
+    override fun onPageFinished(view: WebView, url: String?) = guard("pageFinished") {
+        if (url != null && tab.internalFor == null && url != "about:blank") h.onPageFinished(tab, url, view.title.orEmpty())
     }
 
-    override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-        if (tab.internalFor == null && Hosts.isHttpUrl(url)) h.onUrlChanged(tab, url)
+    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) = guard("history") {
+        if (url != null && tab.internalFor == null && Hosts.isHttpUrl(url)) h.onUrlChanged(tab, url)
     }
 
-    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) = guard("error") {
         if (request.isForMainFrame) h.onMainFrameError(tab, request.url.toString())
     }
 
     /** Certificate errors are never bypassable. */
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
         handler.cancel()
-        h.onCertificateError(tab, error.url ?: tab.url)
+        guard("ssl") { h.onCertificateError(tab, error.url ?: tab.url) }
     }
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-        Diag.log("renderer", "${Hosts.hostOf(tab.url)}: ${if (detail.didCrash()) "crashed" else "killed by the system (memory)"}")
-        h.onRenderGone(tab)
+        guard("renderer") {
+            Diag.log("renderer", "${Hosts.hostOf(tab.url)}: ${if (detail.didCrash()) "crashed" else "killed by the system (memory)"}")
+            h.onRenderGone(tab)
+        }
         return true
     }
 }
 
+/** A page callback that throws is logged; it must never close the browser. */
+internal inline fun guard(area: String, block: () -> Unit) {
+    try {
+        block()
+    } catch (e: Exception) {
+        Diag.error(area, e)
+    }
+}
+
 class PageChrome(private val h: MainActivity, private val tab: PageTab) : WebChromeClient() {
-    override fun onReceivedTitle(view: WebView, title: String?) {
+    override fun onReceivedTitle(view: WebView, title: String?) = guard("title") {
         if (tab.internalFor == null && !title.isNullOrBlank() && !title.startsWith("data:")) {
             tab.title = title
             h.requestRender()
         }
     }
 
-    override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+    override fun onReceivedIcon(view: WebView, icon: Bitmap?) = guard("icon") {
         tab.favicon = PageTab.faviconData(icon)
         h.requestRender()
     }
 
     /** Pop ups open as tabs; without a tap they are blocked when Block Pop-Ups is on. */
     override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+        Diag.log("popup", "from ${Hosts.hostOf(tab.url)} gesture=$isUserGesture")
         if (!isUserGesture && h.app.store.global.blockPopups) {
-            h.onAdBlocked(tab)
+            guard("popup") { h.onAdBlocked(tab) }
             return false
         }
-        return h.openPopup(tab, resultMsg)
+        return try {
+            h.openPopup(tab, resultMsg)
+        } catch (e: Exception) {
+            Diag.error("popup", e)
+            false
+        }
     }
 
-    override fun onCloseWindow(window: WebView) = h.closeTabById(tab.id)
+    /** window.close(): closes the tab, but a page never closes the browser (unlike the last tab on Windows). */
+    override fun onCloseWindow(window: WebView) = guard("closeWindow") {
+        Diag.log("popup", "window.close() from ${Hosts.hostOf(tab.url)}")
+        h.closeTabFromPage(tab.id)
+    }
 
-    override fun onShowCustomView(view: View, callback: CustomViewCallback) = h.showCustomView(view, callback)
-    override fun onHideCustomView() = h.hideCustomView()
+    override fun onShowCustomView(view: View, callback: CustomViewCallback) = guard("fullscreen") { h.showCustomView(view, callback) }
+    override fun onHideCustomView() = guard("fullscreen") { h.hideCustomView() }
 
-    override fun onShowFileChooser(webView: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean = h.showFileChooser(cb, params)
+    override fun onShowFileChooser(webView: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean = try {
+        h.showFileChooser(cb, params)
+    } catch (e: Exception) {
+        Diag.error("fileChooser", e)
+        false
+    }
 
-    override fun onPermissionRequest(request: PermissionRequest) = h.onSitePermission(tab, request)
+    override fun onPermissionRequest(request: PermissionRequest) = try {
+        h.onSitePermission(tab, request)
+    } catch (e: Exception) {
+        Diag.error("permission", e)
+        request.deny()
+    }
 
-    override fun onPermissionRequestCanceled(request: PermissionRequest) {
+    override fun onPermissionRequestCanceled(request: PermissionRequest) = guard("permission") {
         h.app.permissions.dropTab(tab.id)
     }
 
-    override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) = h.onGeolocation(tab, origin, callback)
+    override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback) = try {
+        if (origin == null) callback.invoke(null, false, false) else h.onGeolocation(tab, origin, callback)
+    } catch (e: Exception) {
+        Diag.error("geolocation", e)
+        callback.invoke(origin, false, false)
+    }
 }

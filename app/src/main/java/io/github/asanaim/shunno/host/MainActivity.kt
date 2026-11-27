@@ -181,6 +181,19 @@ open class MainActivity : Activity() {
     private var inForeground = true
     private var mediaTab: PageTab? = null
 
+    private fun onMediaState(t: PageTab, playing: Boolean, audible: Boolean, video: Boolean, ratio: Rational?) {
+        val changed = t.playingAudio != playing || t.audible != audible || t.playingVideo != video
+        t.playingAudio = playing
+        t.audible = playing && audible
+        t.playingVideo = playing && video
+        if (video && ratio != null) t.videoRatio = ratio
+        if (!changed) return
+        Diag.log("media", "${Hosts.hostOf(t.url)} playing=$playing audible=$audible video=$video foreground=$inForeground")
+        onAudioState(t)
+        updateAutoPip()
+        requestRender()
+    }
+
     private fun onAudioState(t: PageTab) {
         val i = tabs.indexOf(t)
         if (i != active && i != splitTab) layoutViews() // keep or release a background tab
@@ -628,6 +641,7 @@ open class MainActivity : Activity() {
     private fun pageShim(): String = assetText("android/page_shim.js")
         .replace("__SHUNNO_IPC_TOKEN__", app.ipcToken)
         .replace("__SHUNNO_NET_FN__", netFn)
+        .replace("__SHUNNO_BG__", g.backgroundMediaPlay.toString())
 
     /** Random per window: the page cannot guess the request helper's name before the shim defines it. */
     private val netFn = "__shunnoNet" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
@@ -727,6 +741,18 @@ open class MainActivity : Activity() {
     fun closeTabById(id: Long) {
         val i = tabs.indexOfFirst { it.id == id }
         if (i >= 0) closeTab(i)
+        requestRender()
+    }
+
+    /**
+     * window.close(): deferred (destroying a WebView inside its own callback can crash the engine),
+     * and the last tab is replaced by the start page instead of closing the browser.
+     */
+    fun closeTabFromPage(id: Long) = ui.post {
+        val i = tabs.indexOfFirst { it.id == id }
+        if (i < 0) return@post
+        if (tabs.size == 1) newTab()
+        closeTab(tabs.indexOfFirst { it.id == id })
         requestRender()
     }
 
@@ -959,20 +985,20 @@ open class MainActivity : Activity() {
     }
 
     /** Resolves the current video's qualities, then runs [then] on the UI thread. */
-    private fun youtubeFor(t: PageTab, then: ((YtEntry) -> Unit)?, videoId: String? = null) {
+    private fun youtubeFor(t: PageTab, then: ((YtEntry) -> Unit)?, videoId: String? = null, onError: ((String) -> Unit)? = null) {
         val id = videoId ?: YouTube.videoId(t.url) ?: return
         val wv = t.webView?.takeIf { YouTube.videoId(t.url) != null }
         if (wv == null) {
-            resolveYt(t, id, null, then)
+            resolveYt(t, id, null, then, onError)
             return
         }
         wv.evaluateJavascript("(function(){try{return (window.ytcfg&&ytcfg.get&&ytcfg.get('VISITOR_DATA'))||''}catch(e){return ''}})()") { raw ->
             val visitor = raw?.trim()?.removeSurrounding("\"")?.takeIf { it.matches(Regex("[A-Za-z0-9%_=-]{8,256}")) }
-            resolveYt(t, id, visitor, then)
+            resolveYt(t, id, visitor, then, onError)
         }
     }
 
-    private fun resolveYt(t: PageTab, id: String, visitor: String?, then: ((YtEntry) -> Unit)?) {
+    private fun resolveYt(t: PageTab, id: String, visitor: String?, then: ((YtEntry) -> Unit)?, onError: ((String) -> Unit)? = null) {
         app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val r = runCatching { YouTubeResolver.resolve(id, visitor, fresh = false, incognito = t.incognito, page = pageTransport(t)) }
             ui.post {
@@ -985,8 +1011,10 @@ open class MainActivity : Activity() {
                     then?.invoke(e)
                 }.onFailure { err ->
                     Diag.log("youtube", "$id resolve failed: ${err.javaClass.simpleName}: ${err.message}")
-                    if (then != null) {
-                        val m = (err as? YouTube.UnavailableException)?.message ?: "Could not read this YouTube video (${err.message ?: err.javaClass.simpleName}). Check the connection and try again."
+                    val m = (err as? YouTube.UnavailableException)?.message ?: "Could not read this YouTube video (${err.message ?: err.javaClass.simpleName}). Check the connection and try again."
+                    if (onError != null) {
+                        onError(m)
+                    } else if (then != null) {
                         menuNote = m
                         app.downloads.addFailed("YouTube $id", YouTube.specUrl(id, "0"), m)
                         openDownloads()
@@ -1037,8 +1065,67 @@ open class MainActivity : Activity() {
         val pageRow = via == "page" || via == "page-audio" || via == "page-flac"
         if (!chunk && !pageRow) return false
         val itag = if (chunk) Regex("[?&]itag=(\\d+)").find(url)?.groupValues?.get(1)?.toIntOrNull() else null
+        if (via == "page" && itag == null) {
+            showVideoChooser(t) // TubeMate: pick the quality
+            return true
+        }
         youtubeFor(t, { e -> pickAndEnqueue(t, e, itag, via, threads, delay) })
         return true
+    }
+
+    // ---- TubeMate style quality chooser (YouTube and Vimeo) -----------------------------------
+    private var chooser: android.app.AlertDialog? = null
+
+    private fun dialogBuilder() = android.app.AlertDialog.Builder(this, if (isDark()) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+
+    /** Download button on a video page: the list of qualities, or the reason there is none. */
+    private fun showVideoChooser(t: PageTab) {
+        chooser?.dismiss()
+        val ytId = YouTube.videoId(t.url)
+        if (ytId != null) {
+            ytCache[t.id]?.takeIf { it.id == ytId }?.let { e -> listYouTube(t, e); return }
+            val wait = dialogBuilder().setTitle("YouTube").setMessage("Reading the available qualities…").setNegativeButton(android.R.string.cancel, null).show()
+            chooser = wait
+            youtubeFor(t, { e -> if (wait.isShowing) { wait.dismiss(); listYouTube(t, e) } }, onError = { m -> if (wait.isShowing) wait.dismiss(); errorDialog("Couldn't read this video", m) })
+            return
+        }
+        if (isVimeoPage(t)) {
+            val e = vimeoCache[t.id]
+            when {
+                e == null -> errorDialog("Vimeo", "Start the video once so Shunno can read it, then tap download again.")
+                e.options.isEmpty() -> errorDialog("Can't download this video", e.error ?: "Vimeo offered no downloadable stream for this video.")
+                else -> chooser = dialogBuilder().setTitle(e.title.take(80))
+                    .setItems(e.options.map { it.label }.toTypedArray()) { _, i ->
+                        val o = e.options[i]
+                        askNotificationPermission()
+                        app.downloads.enqueue(o.url, g.defaultThreads, "https://vimeo.com/", cookiesFor(t), "CHECK", null, t.incognito, "${e.title} (${o.label.replace(' ', '_')}).mp4", o.mime, true)
+                        toast("Downloading ${o.label}")
+                    }.setNegativeButton(android.R.string.cancel, null).show()
+            }
+            return
+        }
+        onFabStreams(t)
+    }
+
+    private fun listYouTube(t: PageTab, e: YtEntry) {
+        if (e.options.isEmpty()) {
+            errorDialog("Can't download this video", "YouTube offered no downloadable formats for this video.")
+            return
+        }
+        val labels = e.options.map { o -> if (o.bytes > 0) "${o.label}   ${Support.size(o.bytes)}" else o.label }
+        chooser = dialogBuilder().setTitle(e.title.take(80))
+            .setItems(labels.toTypedArray()) { _, i ->
+                val o = e.options[i]
+                askNotificationPermission()
+                app.downloads.enqueue(YouTube.specUrl(e.id, o.itags.joinToString("+")), g.defaultThreads, "https://www.youtube.com/", cookiesFor(t), "CHECK", null, t.incognito, YouTube.fileName(e.title, o), null)
+                toast("Downloading ${o.label}")
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun errorDialog(title: String, message: String) {
+        chooser = dialogBuilder().setTitle(title).setMessage(message)
+            .setNeutralButton("Share diagnostics") { _, _ -> onChromeMessage("ANDROID_DIAG") }
+            .setPositiveButton(android.R.string.ok, null).show()
     }
 
     private fun pickAndEnqueue(t: PageTab, e: YtEntry, itag: Int?, via: String, threads: Int, delay: Long?) {
@@ -1199,6 +1286,14 @@ open class MainActivity : Activity() {
 
     private fun onFab() {
         val t = activeTab ?: return
+        if (YouTube.videoId(t.url) != null || isVimeoPage(t) && (Vimeo.videoId(t.url) != null || vimeoCache[t.id] != null)) {
+            showVideoChooser(t)
+            return
+        }
+        onFabStreams(t)
+    }
+
+    private fun onFabStreams(t: PageTab) {
         if (YouTube.videoId(t.url) != null && ytCache[t.id]?.id != YouTube.videoId(t.url)) youtubeFor(t, { _ -> requestRender() })
         drawerOpen = true
         layoutViews()
@@ -1240,25 +1335,17 @@ open class MainActivity : Activity() {
             msg.startsWith("READER_AVAILABLE:") -> t.readerAvailable = msg.endsWith("1")
             msg.startsWith("READER_PREFS:") -> GlobalSettings.validReaderPrefs(msg.substringAfter(':'))?.let { g.readerPrefs = it; app.store.saveGlobal() }
             msg.startsWith("READER_STATE:") -> t.readerActive = msg.endsWith("1")
+            // Windows page script: speaker icon only. Background play uses MEDIA_STATE (page_shim),
+            // which also follows unmuting (m.youtube.com starts muted).
             msg.startsWith("AUDIO_STATE:") -> {
                 t.playingAudio = msg.endsWith("1")
-                if (!t.playingAudio) {
-                    t.audible = false
-                    t.playingVideo = false
-                    onAudioState(t)
-                    updateAutoPip()
-                } else {
-                    // Muted autoplay clips do not count: no notification and no background play for them.
-                    t.webView?.evaluateJavascript(MEDIA_PROBE_JS) { r ->
-                        val o = runCatching { JSONObject(JSONArray("[$r]").getString(0)) }.getOrNull()
-                        t.audible = o?.optBoolean("a") == true
-                        t.playingVideo = o?.optBoolean("v") == true
-                        if (t.playingVideo) t.videoRatio = Rational(o!!.optInt("w", 16).coerceAtLeast(1), o.optInt("h", 9).coerceAtLeast(1))
-                        onAudioState(t)
-                        updateAutoPip()
-                        requestRender()
-                    }
-                }
+                if (!t.playingAudio) onMediaState(t, false, false, false, null)
+                requestRender()
+            }
+            msg.startsWith("MEDIA_STATE:") -> {
+                val o = JSONObject(msg.substringAfter(':'))
+                val ratio = Rational(o.optInt("w", 16).coerceAtLeast(1), o.optInt("h", 9).coerceAtLeast(1))
+                onMediaState(t, o.optBoolean("p"), o.optBoolean("a"), o.optBoolean("v"), ratio)
             }
             msg.startsWith("PIP_REQ:") -> if (msg.endsWith("none")) toast("No video on this page.") else startPip(fromPage = true)
             msg.startsWith("NET:") -> msg.substringAfter(':').split('|', limit = 3).takeIf { it.size == 3 }?.let { (id, code, body) ->
@@ -2544,11 +2631,6 @@ open class MainActivity : Activity() {
 
         private const val PIP_OFF_JS = "(function(){var s=document.getElementById('__shunno_pip_css');if(s)s.remove();" +
             "document.querySelectorAll('.__shunno_pip_v,.__shunno_pip_anc').forEach(function(e){e.classList.remove('__shunno_pip_v','__shunno_pip_anc');});})()"
-
-        /** Playing media: audible (unmuted, volume above 0), video playing, its size. JSON string. */
-        private const val MEDIA_PROBE_JS = "(function(){var m=[].slice.call(document.querySelectorAll('video,audio')).filter(function(x){return !x.paused&&!x.ended;});" +
-            "var v=m.filter(function(x){return x.tagName==='VIDEO'&&x.videoWidth>0;})[0];" +
-            "return JSON.stringify({a:m.some(function(x){return !x.muted&&x.volume>0;}),v:!!v,w:v?v.videoWidth:16,h:v?v.videoHeight:9});})()"
 
         /** Background tabs kept attached because they are playing (each still decodes media). */
         private const val MAX_KEPT_PLAYING = 2

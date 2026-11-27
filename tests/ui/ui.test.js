@@ -180,6 +180,23 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   await p2.waitForTimeout(200);
   check('PiP button asks the host for Android PiP', got.includes(token + '|PIP_REQ:video'), JSON.stringify(got));
   check('request helper exists only on YouTube', await p2.evaluate(() => typeof window.__shunnoNetTest === 'undefined'));
+  // Background play follows unmuting (m.youtube.com starts muted; a tap unmutes without a new play event).
+  got.length = 0;
+  await p2.evaluate(() => {
+    const v = document.querySelector('video');
+    let muted = true;
+    Object.defineProperty(v, 'paused', { get: () => false, configurable: true });
+    Object.defineProperty(v, 'videoWidth', { get: () => 1280, configurable: true });
+    Object.defineProperty(v, 'videoHeight', { get: () => 720, configurable: true });
+    Object.defineProperty(v, 'muted', { get: () => muted, set: x => { muted = x; }, configurable: true });
+    v.dispatchEvent(new Event('play'));
+    setTimeout(() => { muted = false; v.dispatchEvent(new Event('volumechange')); }, 50);
+  });
+  await p2.waitForTimeout(300);
+  const states = got.filter(m => m.startsWith(token + '|MEDIA_STATE:')).map(m => JSON.parse(m.slice((token + '|MEDIA_STATE:').length)));
+  check('muted play is reported as not audible', states.length >= 1 && states[0].p === true && states[0].a === false && states[0].v === true, JSON.stringify(states));
+  check('unmuting is reported as audible (no new play event needed)', states.length >= 2 && states[states.length - 1].a === true, JSON.stringify(states));
+  await p2.evaluate(() => { const v = document.querySelector('video'); delete v.paused; delete v.muted; delete v.videoWidth; delete v.videoHeight; });
   await p2.evaluate(() => window.__shunnoSetMuted(true));
   check('tab mute mutes media', await p2.evaluate(() => document.querySelector('video').muted === true));
   await p2.close();
