@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.5 (2026-11-27)
+
+### Fixed
+- Tapping a YouTube result on Bing closed the app (owner's recording): Bing opens results in a new
+  window, and Shunno handed Chromium a fully set up page WebView to adopt as that window, which
+  ended the app on Android System WebView 131. New windows now go to a bare, never shown WebView
+  that only reports the address, which then opens as an ordinary new tab. Trade off: the new tab
+  has no `window.opener` link to the page that opened it.
+
 ## 1.0.4 (2026-11-27)
 
 From the owner's 1.0.3 diagnostics and screen recording:

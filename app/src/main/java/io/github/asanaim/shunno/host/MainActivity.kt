@@ -758,16 +758,52 @@ open class MainActivity : Activity() {
         requestRender()
     }
 
+    /**
+     * New windows (target=_blank links, window.open). Chromium is handed a bare, never shown WebView
+     * only to learn the address; the address then opens as an ordinary new tab. Handing it a fully
+     * set up page WebView (document start scripts, message channels, profile) ended the app on
+     * Android System WebView 131 when a Bing result opened in a new window (owner's recording).
+     * Trade off: the new tab has no window.opener link to the page that opened it.
+     */
     fun openPopup(opener: PageTab, msg: Message): Boolean {
         val transport = msg.obj as? WebView.WebViewTransport ?: return false
-        val t = PageTab(ids.incrementAndGet(), "about:blank", "", opener.incognito)
-        tabs.add((tabs.indexOf(opener) + 1).coerceIn(0, tabs.size), t)
-        val wv = createWebView(t)
-        t.webView = wv
-        transport.webView = wv
+        val probe = WebView(this)
+        // Same profile as the opener: Chromium requires it for a new window.
+        if (opener.incognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(probe, PRIVATE_PROFILE)
+        var done = false
+        fun finish(url: String?) {
+            if (done) return
+            done = true
+            ui.post { runCatching { probe.stopLoading(); probe.destroy() } }
+            if (url == null || url == "about:blank") return
+            Diag.log("popup", "opens as a tab: ${Hosts.hostOf(url) ?: url.substringBefore(':')}")
+            ui.post {
+                if (Hosts.isHttpUrl(url)) {
+                    newTab(url, opener.incognito, at = tabs.indexOf(opener) + 1)
+                } else {
+                    // intent:, market: and other app links from a tap
+                    guard("popup external") { Support.openExternal(this, url, true)?.let { u -> if (Hosts.isHttpUrl(u)) newTab(u, opener.incognito, at = tabs.indexOf(opener) + 1) } }
+                }
+            }
+        }
+        probe.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                finish(request.url.toString())
+                return true
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                if (url != null && url != "about:blank") finish(url)
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                finish(null)
+                return true
+            }
+        }
+        transport.webView = probe
         msg.sendToTarget()
-        select(tabs.indexOf(t))
-        requestRender()
+        ui.postDelayed({ finish(null) }, 5000) // window.open() that never navigates
         return true
     }
 
