@@ -103,6 +103,19 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   check('Diagnostics card in Controls sends ANDROID_DIAG', !!diag && sent.includes('ANDROID_DIAG'), JSON.stringify(sent));
   await page.evaluate(() => closeDrawer());
 
+  // Touch: closing a tab must not leave the others squeezed (no mouseleave on a phone).
+  const unlocked = await page.evaluate(async () => {
+    const els = [...document.querySelectorAll('#tabs-container .tab:not(.closing)')];
+    if (els.length < 2) return { skipped: true };
+    closeTabFromStrip(els[0], 0);
+    const lockedNow = tabWidthsLocked;
+    await new Promise(r => setTimeout(r, 1700));
+    return { lockedNow, lockedLater: tabWidthsLocked, inline: [...document.querySelectorAll('#tabs-container .tab:not(.closing)')].some(e => e.style.maxWidth) };
+  });
+  check('tab widths are released after a close on touch', unlocked.skipped || (unlocked.lockedNow && !unlocked.lockedLater && !unlocked.inline), JSON.stringify(unlocked));
+  await page.evaluate(s => window.renderChromeState(Object.assign(makeState(), s || {})), null);
+  await page.waitForTimeout(300);
+
   sent.length = 0;
   await page.evaluate(() => toggleDrawer('downloads'));
   await page.waitForTimeout(400);

@@ -25,6 +25,34 @@ import java.io.ByteArrayOutputStream
 
 /** Windows `BrowserTab`. */
 /**
+ * The toolbar WebView. It always covers the whole window, so opening a popover never resizes it
+ * (resizing made the bar jump, most visibly at the bottom). While no popover is open, touches,
+ * mouse and hover events outside the bar band fall through to the page beneath.
+ */
+@android.annotation.SuppressLint("ViewConstructor")
+class ChromeWebView(context: android.content.Context) : WebView(context) {
+    /** Bar height in px; 0 or less: the whole view takes input (popover, home page). */
+    var passBar = 0
+    var barAtBottom = false
+
+    private fun outside(y: Float): Boolean {
+        if (passBar <= 0) return false
+        return if (barAtBottom) y < height - passBar else y > passBar
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && outside(ev.y)) return false
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
+        if (ev.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER) && outside(ev.y)) false else super.dispatchGenericMotionEvent(ev)
+
+    override fun dispatchHoverEvent(ev: android.view.MotionEvent): Boolean =
+        if (outside(ev.y)) false else super.dispatchHoverEvent(ev)
+}
+
+/**
  * Page WebView that can keep reporting itself visible to Chromium while its tab plays media with
  * Background Play on. Chromium otherwise treats a hidden window as a hidden page, and players
  * (YouTube included) pause. Only the window visibility is overridden; the view is never drawn more.

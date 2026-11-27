@@ -273,7 +273,7 @@ open class MainActivity : Activity() {
 
     @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
     private fun createChrome(): WebView {
-        val c = WebView(this).apply {
+        val c = ChromeWebView(this).apply {
             setBackgroundColor(0)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
@@ -370,12 +370,15 @@ open class MainActivity : Activity() {
         val home = split == null && (t == null || t.isHome)
         val overlay = drawerOpen || engineMenuOpen || paletteOpen || sheetOpen || peek != null
         val bar = if (isFullscreen || inPip) 0 else dp(chromeBarDp)
+        // Full window whenever shown (never resized for popovers); input outside the bar passes through.
         val chromeH = when {
             isFullscreen && !home -> 0
             overlay || home -> ViewGroup.LayoutParams.MATCH_PARENT
-            else -> bar
+            bar == 0 -> 0
+            else -> ViewGroup.LayoutParams.MATCH_PARENT
         }
         val bottom = g.addressBarBottom
+        (chrome as? ChromeWebView)?.let { it.passBar = if (overlay || home) 0 else bar; it.barAtBottom = bottom }
         (chrome.layoutParams as FrameLayout.LayoutParams).let { lp ->
             val gravity = if (bottom) android.view.Gravity.BOTTOM else android.view.Gravity.TOP
             if (lp.height != chromeH || lp.gravity != gravity) {

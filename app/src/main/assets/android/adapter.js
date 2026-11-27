@@ -210,7 +210,19 @@
     g.__android = true;
     window[name] = g;
   }
+  // Touch screens: after a tab closes, the Windows strip holds the other tabs' widths until the
+  // mouse leaves it, which a finger never does; the widths were left squeezed. Release them shortly
+  // after the last close instead.
+  var unlockTimer = null;
+  function touchUnlock() {
+    clearTimeout(unlockTimer);
+    unlockTimer = setTimeout(function () { if (typeof unlockTabWidths === 'function') unlockTabWidths(); }, 1200);
+  }
+  window.addEventListener('resize', function () {
+    requestAnimationFrame(function () { if (typeof markNarrowTabs === 'function') markNarrowTabs(); if (typeof updateTabFades === 'function') updateTabFades(); });
+  });
   document.addEventListener('DOMContentLoaded', function () {
+    wrap('closeTabFromStrip', touchUnlock);
     wrap('positionSheet', bottomPlace);
     wrap('bookmarkSheet', bottomAsk);
     wrap('toggleEngineMenu', bottomEngine);

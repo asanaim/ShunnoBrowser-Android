@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.9 (2026-11-28)
+
+### Fixed
+- Flicker when opening Menu, Downloads or the bookmark popup: the toolbar view was resized from bar
+  height to full window for every popover (in bottom mode it grew upward, so the bar jumped). It
+  now always covers the window and never resizes; touches, mouse and hover outside the bar pass
+  through to the page while no popover is open.
+- Bottom mode: the bookmark popup opened at the top of the screen (it was placed while the view
+  was still bar sized). It now opens just above the bookmark button, like Menu.
+- Squeezed tabs after closing a tab on a touch screen: the strip held tab widths until the mouse
+  left it, which a finger never does. Widths are released 1.2 s after the last close.
+
 ## 1.0.8 (2026-11-28)
 
 ### Changed
