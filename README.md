@@ -5,10 +5,12 @@ the same interface, the same features where Android allows them, in a **339 KB**
 
 ## Download
 
-**[Download the latest APK](https://github.com/asanaim/ShunnoBrowser-Android/releases/latest/download/ShunnoBrowser.apk)**
-(Android 10 or later). This link always serves the newest release. Each release also lists a
-versioned APK and its SHA-256 on the [Releases page](https://github.com/asanaim/ShunnoBrowser-Android/releases).
-Installed copies update themselves from the same place.
+**[Download ShunnoBrowser.apk](https://github.com/asanaim/ShunnoBrowser-Android/raw/apk/ShunnoBrowser.apk)**
+(Android 10 or later; the `apk` branch always holds the newest signed APK and its SHA-256).
+
+Signing certificate SHA-256: `c13d498b13ba052bb6beea9c628dc8ec370afdd1636a9940608dd2dde5f259f1`.
+Releases published from version tags (see `docs/DEPLOYMENT.md`) carry the same file as
+`releases/latest/download/ShunnoBrowser.apk`; the in-app updater reads those releases.
 
 Status: **1.0.1, preview quality.** Lint, JVM tests and UI integration checks pass; device testing
 by the owner is in progress (see [Known limitations](#known-limitations)).
