@@ -20,16 +20,104 @@ object YouTubeResolver {
 
     /** Private tabs neither reuse nor leave behind the normal session's visitor id. */
     /** Sends the player request through the YouTube page (status, body), or null when not possible. */
-    fun interface PageTransport { fun post(path: String, body: String, headers: Map<String, String>): Pair<Int, String>? }
+    /** [auth]: with the user's own YouTube session (signed in), as YouTube's own pages send it. */
+    fun interface PageTransport { fun post(path: String, body: String, headers: Map<String, String>, auth: Boolean): Pair<Int, String>? }
 
-    fun resolve(id: String, visitorData: String?, fresh: Boolean, incognito: Boolean = false, page: PageTransport? = null): YouTube.Player {
+    /** Set by the app: solves the TV client's challenges. Null in JVM tests. */
+    @Volatile var solver: ChallengeSolver? = null
+
+    /** Tests only: skip VISIONOS to exercise the TV client path. */
+    @Volatile var tvOnly = false
+
+    /**
+     * Client chain, first answer with formats wins: VISIONOS (through the page, then directly), then
+     * TV_SAMSUNG (through the page with the user's YouTube session when signed in, then directly),
+     * whose URLs are unscrambled by [solver]. yt-dlp 2026.11.23 uses the same two clients.
+     */
+    fun resolve(id: String, visitorData: String?, fresh: Boolean, incognito: Boolean = false, page: PageTransport? = null, pagePlayerUrl: String? = null): YouTube.Player {
+        if (!fresh) synchronized(cache) { cache[id]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { return it.second } }
+        val first = if (tvOnly) IOException("VISIONOS skipped") else try {
+            return resolveVisionos(id, visitorData, true, incognito, page)
+        } catch (e: Exception) {
+            e
+        }
+        if ((first as? YouTube.UnavailableException)?.message?.startsWith("Live") == true) throw first
+        val s = solver ?: throw first
+        return try {
+            resolveTv(id, visitorData, incognito, page, s, pagePlayerUrl)
+        } catch (e: Exception) {
+            Diag.log("youtube", "$id tv: ${e.javaClass.simpleName}: ${e.message}")
+            throw e as? YouTube.UnavailableException ?: first
+        }
+    }
+
+    private fun resolveTv(id: String, visitorData: String?, incognito: Boolean, page: PageTransport?, s: ChallengeSolver, pagePlayerUrl: String?): YouTube.Player {
+        val visitor = visitorData?.takeIf { it.isNotBlank() } ?: if (incognito) null else lastVisitor
+        val c = YouTube.TV_SAMSUNG
+        val playerId = s.currentPlayerId(pagePlayerUrl)
+        val js = s.tvPlayer(playerId)
+        val body = YouTube.playerBody(id, visitor, c, YouTube.signatureTimestamp(js))
+        val headers = YouTube.playerHeaders(visitor, c)
+        var p: YouTube.Player? = null
+        page?.let { tp ->
+            val r = runCatching { tp.post(YouTube.PLAYER_PATH, body, headers - "User-Agent" - "Origin", !incognito) }.getOrNull()
+            val parsed = r?.takeIf { it.first == 200 }?.let { runCatching { YouTube.parsePlayer(it.second, c) }.getOrNull() }
+            Diag.log("youtube", "$id tv page: ${r?.first ?: "no answer"} ${parsed?.status} ${parsed?.reason ?: ""} formats=${parsed?.formats?.size}")
+            if (parsed?.status == "OK" && parsed.formats.isNotEmpty()) p = parsed
+        }
+        if (p == null) {
+            val (code, text) = postDirect(body, headers)
+            val parsed = if (code == 200) YouTube.parsePlayer(text, c) else null
+            Diag.log("youtube", "$id tv direct: $code ${parsed?.status} ${parsed?.reason ?: ""} formats=${parsed?.formats?.size}")
+            when {
+                parsed == null -> throw IOException("YouTube answered $code")
+                parsed.status == "LOGIN_REQUIRED" -> throw YouTube.UnavailableException(
+                    "YouTube asks this connection to confirm it is not a bot. Sign in to YouTube in Shunno (open youtube.com, tap Sign in), then try again: " +
+                        "Shunno then asks with your own YouTube session.",
+                )
+                parsed.status != "OK" -> throw YouTube.UnavailableException("YouTube says: ${parsed.reason ?: parsed.status}")
+                parsed.live -> throw YouTube.UnavailableException("Live streams cannot be downloaded while they are live.")
+            }
+            p = parsed
+        }
+        val player = p!!
+        val n = YouTube.nChallenges(player)
+        val sig = YouTube.sigChallenges(player)
+        val (nOut, sOut) = s.solve(js, n, sig)
+        val solved = YouTube.applySolutions(player, nOut, sOut)
+        Diag.log("youtube", "$id tv solved: player=$playerId n=${nOut.size}/${n.size} sig=${sOut.size}/${sig.size} formats=${solved.formats.size}/${player.formats.size}")
+        if (solved.formats.isEmpty()) throw YouTube.UnavailableException("YouTube changed its player; this video's addresses could not be unscrambled. An app update is needed.")
+        return finish(id, solved)
+    }
+
+    private fun postDirect(body: String, headers: Map<String, String>): Pair<Int, String> {
+        val c = URL(base + YouTube.PLAYER_PATH).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 15_000
+            c.readTimeout = 20_000
+            c.doOutput = true
+            c.instanceFollowRedirects = false
+            headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.outputStream.use { it.write(body.toByteArray()) }
+            val code = c.responseCode
+            if (code != 200) return code to ""
+            val bytes = c.inputStream.use { it.readBytes() }
+            if (bytes.size > MAX_BODY) throw IOException("YouTube answer too large")
+            return code to String(bytes, Charsets.UTF_8)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun resolveVisionos(id: String, visitorData: String?, fresh: Boolean, incognito: Boolean, page: PageTransport?): YouTube.Player {
         if (!incognito && !visitorData.isNullOrBlank()) lastVisitor = visitorData
         if (!fresh) synchronized(cache) { cache[id]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { return it.second } }
         val visitor = visitorData?.takeIf { it.isNotBlank() } ?: if (incognito) null else lastVisitor
         val body = YouTube.playerBody(id, visitor)
         // 1. Through the page: Chromium's network stack, same origin as the video the user watches.
         page?.let { tp ->
-            val r = runCatching { tp.post(YouTube.PLAYER_PATH, body, YouTube.playerHeaders(visitor) - "User-Agent" - "Origin") }.getOrNull()
+            val r = runCatching { tp.post(YouTube.PLAYER_PATH, body, YouTube.playerHeaders(visitor) - "User-Agent" - "Origin", false) }.getOrNull()
             if (r != null && r.first == 200) {
                 val p = runCatching { YouTube.parsePlayer(r.second) }.getOrNull()
                 Diag.log("youtube", "$id page: ${p?.status} ${p?.reason ?: ""} formats=${p?.formats?.size} hls=${p?.hlsManifestUrl != null}")

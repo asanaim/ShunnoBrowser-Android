@@ -15,13 +15,28 @@ import java.net.URLDecoder
  * Pure Kotlin and org.json only, so it is unit tested on the JVM.
  */
 object YouTube {
-    data class Client(val name: String, val id: Int, val version: String, val userAgent: String, val extra: Map<String, String>)
+    /** [requiresJs]: format URLs carry scrambled challenges solved with YouTube's own player code. */
+    data class Client(val name: String, val id: Int, val version: String, val userAgent: String, val extra: Map<String, String>, val requiresJs: Boolean = false, val key: String = name)
 
-    val CLIENT = Client(
+    val VISIONOS = Client(
         name = "VISIONOS", id = 101, version = "1.02",
         userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
         extra = mapOf("deviceMake" to "Apple", "deviceModel" to "RealityDevice17,1", "osName" to "visionOS", "osVersion" to "26.5.23O471"),
     )
+
+    /**
+     * yt-dlp 2026.11.23's first default client (`tv_samsung`), also its first client for signed in
+     * users: accepts the user's own YouTube session, needs no proof of origin token, but its URLs need
+     * the signature and `n` challenges solved with the TV player script.
+     */
+    val TV_SAMSUNG = Client(
+        name = "TVHTML5", id = 7, version = "5.20260707",
+        userAgent = "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
+        extra = mapOf("deviceMake" to "Samsung", "deviceModel" to "UKS9800", "osName" to "Tizen", "osVersion" to "2.4.0"),
+        requiresJs = true, key = "TV_SAMSUNG",
+    )
+
+    val CLIENT = VISIONOS
 
     const val PLAYER_PATH = "/youtubei/v1/player?prettyPrint=false"
     const val FRAGMENT = "shunno-yt="
@@ -59,20 +74,22 @@ object YouTube {
         return id to itags
     }
 
-    fun playerBody(id: String, visitorData: String?): String {
-        val client = JSONObject().put("clientName", CLIENT.name).put("clientVersion", CLIENT.version)
-            .put("userAgent", CLIENT.userAgent).put("hl", "en").put("gl", "US")
-        CLIENT.extra.forEach { (k, v) -> client.put(k, v) }
+    fun playerBody(id: String, visitorData: String?, c: Client = VISIONOS, sts: Int? = null): String {
+        val client = JSONObject().put("clientName", c.name).put("clientVersion", c.version)
+            .put("userAgent", c.userAgent).put("hl", "en").put("gl", "US")
+        c.extra.forEach { (k, v) -> client.put(k, v) }
         if (!visitorData.isNullOrBlank()) client.put("visitorData", visitorData)
-        return JSONObject().put("context", JSONObject().put("client", client)).put("videoId", id)
-            .put("contentCheckOk", true).put("racyCheckOk", true).toString()
+        val body = JSONObject().put("context", JSONObject().put("client", client)).put("videoId", id)
+            .put("contentCheckOk", true).put("racyCheckOk", true)
+        if (sts != null) body.put("playbackContext", JSONObject().put("contentPlaybackContext", JSONObject().put("signatureTimestamp", sts)))
+        return body.toString()
     }
 
-    fun playerHeaders(visitorData: String?): Map<String, String> = buildMap {
+    fun playerHeaders(visitorData: String?, c: Client = VISIONOS): Map<String, String> = buildMap {
         put("Content-Type", "application/json")
-        put("User-Agent", CLIENT.userAgent)
-        put("X-YouTube-Client-Name", CLIENT.id.toString())
-        put("X-YouTube-Client-Version", CLIENT.version)
+        put("User-Agent", c.userAgent)
+        put("X-YouTube-Client-Name", c.id.toString())
+        put("X-YouTube-Client-Version", c.version)
         put("Origin", "https://www.youtube.com")
         if (!visitorData.isNullOrBlank()) put("X-Goog-Visitor-Id", visitorData)
     }
@@ -81,6 +98,8 @@ object YouTube {
         val itag: Int, val url: String, val mime: String, val codecs: String,
         val hasVideo: Boolean, val hasAudio: Boolean, val height: Int, val fps: Int,
         val bitrate: Long, val contentLength: Long, val drm: Boolean,
+        /** Scrambled signature still to be solved (signatureCipher `s`), and the parameter it goes in. */
+        val sig: String? = null, val sigParam: String = "signature",
     ) {
         val container get() = mime.substringAfter('/')
         val videoCodec get() = codecs.split(',').map { it.trim() }.firstOrNull { it.startsWith("avc1") || it.startsWith("vp9") || it.startsWith("vp09") || it.startsWith("av01") }
@@ -89,6 +108,8 @@ object YouTube {
     data class Player(
         val status: String, val reason: String?, val title: String, val author: String, val lengthSec: Long, val live: Boolean,
         val formats: List<Format>, val hlsManifestUrl: String? = null,
+        /** Client that answered: its user agent is used for the media requests. */
+        val client: Client = VISIONOS,
     )
 
     /** Pseudo itag of the "whole HLS stream" option, used when YouTube offers no plain format URLs. */
@@ -96,7 +117,7 @@ object YouTube {
 
     class UnavailableException(message: String) : Exception(message)
 
-    fun parsePlayer(json: String): Player {
+    fun parsePlayer(json: String, client: Client = VISIONOS): Player {
         val o = JSONObject(json)
         val ps = o.optJSONObject("playabilityStatus")
         val status = ps?.optString("status").orEmpty()
@@ -108,8 +129,16 @@ object YouTube {
             val a = sd?.optJSONArray(key) ?: continue
             for (i in 0 until a.length()) {
                 val f = a.optJSONObject(i) ?: continue
-                val url = f.optString("url")
-                if (!url.startsWith("https://")) continue // ciphered or SABR only: unusable without a JS solver
+                var url = f.optString("url")
+                var sig: String? = null
+                var sp = "signature"
+                if (!url.startsWith("https://") && client.requiresJs && f.has("signatureCipher")) {
+                    val q = query(f.optString("signatureCipher"))
+                    url = q["url"].orEmpty()
+                    sig = q["s"]
+                    sp = q["sp"] ?: "signature"
+                }
+                if (!url.startsWith("https://")) continue // SABR only, or ciphered for a client without a solver
                 val mimeFull = f.optString("mimeType")
                 val mime = mimeFull.substringBefore(';').trim()
                 val codecs = Regex("codecs=\"([^\"]*)\"").find(mimeFull)?.groupValues?.get(1).orEmpty()
@@ -121,6 +150,7 @@ object YouTube {
                     height = f.optInt("height"), fps = f.optInt("fps"),
                     bitrate = f.optLong("bitrate"), contentLength = f.optString("contentLength").toLongOrNull() ?: -1,
                     drm = f.has("drmFamilies") || f.has("drmTrackType"),
+                    sig = sig, sigParam = sp,
                 )
             }
         }
@@ -132,8 +162,67 @@ object YouTube {
             live = vd?.optBoolean("isLive") == true,
             formats = out.filter { !it.drm },
             hlsManifestUrl = sd?.optString("hlsManifestUrl")?.takeIf { it.startsWith("https://") },
+            client = client,
         )
     }
+
+    // ---- Challenges (signature and n) of clients that need the player script ----------------------
+
+    private val N_PARAM = Regex("([?&])n=([^&]*)")
+
+    fun nChallenges(p: Player): List<String> = p.formats.mapNotNull { f -> N_PARAM.find(f.url)?.groupValues?.get(2)?.let { decode(it) } }.distinct()
+    fun sigChallenges(p: Player): List<String> = p.formats.mapNotNull { it.sig }.distinct()
+
+    /** Final URLs; a format whose challenge stayed unsolved is dropped (its URL would be refused or throttled). */
+    fun applySolutions(p: Player, n: Map<String, String>, sig: Map<String, String>): Player = p.copy(
+        formats = p.formats.mapNotNull { f ->
+            var url = f.url
+            N_PARAM.find(url)?.let { m ->
+                val solved = n[decode(m.groupValues[2])] ?: return@mapNotNull null
+                url = url.replaceRange(m.range, m.groupValues[1] + "n=" + java.net.URLEncoder.encode(solved, "UTF-8"))
+            }
+            if (f.sig != null) {
+                val solved = sig[f.sig] ?: return@mapNotNull null
+                url += "&" + f.sigParam + "=" + java.net.URLEncoder.encode(solved, "UTF-8")
+            }
+            f.copy(url = url, sig = null)
+        },
+    )
+
+    /** Player script id from any `/s/player/<id>/` path (ytcfg PLAYER_JS_URL, iframe_api). */
+    fun playerIdFrom(text: String): String? = Regex("\\\\?/s\\\\?/player\\\\?/([A-Za-z0-9_-]{6,})\\\\?/").find(text)?.groupValues?.get(1)
+
+    fun tvPlayerUrl(playerId: String) = "https://www.youtube.com/s/player/$playerId/tv-player-ias.vflset/tv-player-ias.js"
+
+    fun signatureTimestamp(playerJs: String): Int? = Regex("(?:signatureTimestamp|sts)\\s*:\\s*([0-9]{5})").find(playerJs)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** Input of yt-dlp's EJS solver (`jsc`), as yt-dlp builds it. */
+    fun solverInput(playerJs: String, n: List<String>, sig: List<String>): String {
+        val requests = org.json.JSONArray()
+        if (n.isNotEmpty()) requests.put(JSONObject().put("type", "n").put("challenges", org.json.JSONArray(n)))
+        if (sig.isNotEmpty()) requests.put(JSONObject().put("type", "sig").put("challenges", org.json.JSONArray(sig)))
+        return JSONObject().put("type", "player").put("player", playerJs).put("requests", requests).put("output_preprocessed", false).toString()
+    }
+
+    /** (n solutions, sig solutions) from the solver's output; failures are left out. */
+    fun solverOutput(json: String, n: List<String>, sig: List<String>): Pair<Map<String, String>, Map<String, String>> {
+        val o = JSONObject(json)
+        if (o.optString("type") == "error") throw UnavailableException("The YouTube player script could not be solved (${o.optString("error").take(120)}).")
+        val responses = o.optJSONArray("responses") ?: return emptyMap<String, String>() to emptyMap()
+        val nOut = HashMap<String, String>()
+        val sOut = HashMap<String, String>()
+        var i = 0
+        for ((kind, list) in listOf("n" to n, "sig" to sig)) {
+            if (list.isEmpty()) continue
+            val r = responses.optJSONObject(i++) ?: continue
+            if (r.optString("type") == "error") continue
+            val data = r.optJSONObject("data") ?: continue
+            for (c in list) data.optString(c).takeIf { it.isNotEmpty() }?.let { (if (kind == "n") nOut else sOut)[c] = it }
+        }
+        return nOut to sOut
+    }
+
+    private fun decode(s: String) = runCatching { URLDecoder.decode(s, "UTF-8") }.getOrDefault(s)
 
     /** One row of the TubeMate style quality list. [itags] is video then audio when merged. */
     data class Option(val label: String, val itags: List<Int>, val ext: String, val bytes: Long, val audioOnly: Boolean, val height: Int, val fps: Int = 0)

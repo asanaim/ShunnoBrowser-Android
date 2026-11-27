@@ -993,15 +993,17 @@ open class MainActivity : Activity() {
             resolveYt(t, id, null, then, onError)
             return
         }
-        wv.evaluateJavascript("(function(){try{return (window.ytcfg&&ytcfg.get&&ytcfg.get('VISITOR_DATA'))||''}catch(e){return ''}})()") { raw ->
-            val visitor = raw?.trim()?.removeSurrounding("\"")?.takeIf { it.matches(Regex("[A-Za-z0-9%_=-]{8,256}")) }
-            resolveYt(t, id, visitor, then, onError)
+        wv.evaluateJavascript("(function(){try{var c=window.ytcfg&&ytcfg.get;return JSON.stringify({v:(c&&ytcfg.get('VISITOR_DATA'))||'',p:(c&&ytcfg.get('PLAYER_JS_URL'))||''})}catch(e){return ''}})()") { raw ->
+            val o = runCatching { JSONObject(JSONArray("[$raw]").getString(0)) }.getOrNull()
+            val visitor = o?.optString("v")?.takeIf { it.matches(Regex("[A-Za-z0-9%_=-]{8,256}")) }
+            val playerUrl = o?.optString("p")?.takeIf { it.startsWith("/s/player/") }
+            resolveYt(t, id, visitor, then, onError, playerUrl)
         }
     }
 
-    private fun resolveYt(t: PageTab, id: String, visitor: String?, then: ((YtEntry) -> Unit)?, onError: ((String) -> Unit)? = null) {
+    private fun resolveYt(t: PageTab, id: String, visitor: String?, then: ((YtEntry) -> Unit)?, onError: ((String) -> Unit)? = null, playerUrl: String? = null) {
         app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val r = runCatching { YouTubeResolver.resolve(id, visitor, fresh = false, incognito = t.incognito, page = pageTransport(t)) }
+            val r = runCatching { YouTubeResolver.resolve(id, visitor, fresh = false, incognito = t.incognito, page = pageTransport(t), pagePlayerUrl = playerUrl) }
             ui.post {
                 r.onSuccess { p ->
                     val e = YtEntry(id, p.title, YouTube.options(p))
@@ -1056,6 +1058,11 @@ open class MainActivity : Activity() {
         }
         // A watch, shorts or youtu.be link added as a download: best quality, as TubeMate does with a pasted link.
         YouTube.videoId(url)?.let { pasted ->
+            // The page pill's "this video" row (the page's own URL): the TubeMate quality list.
+            if (via == "page" && pasted == YouTube.videoId(t.url)) {
+                showVideoChooser(t)
+                return true
+            }
             if (via.isEmpty() || via == "page" || via == "page-audio" || via == "page-flac") {
                 youtubeFor(t, { e -> pickAndEnqueue(t, e, null, via, threads, delay) }, videoId = pasted)
                 return true
@@ -1128,9 +1135,19 @@ open class MainActivity : Activity() {
     /** Network thread hop: every googlevideo.com request of a YouTube tab. */
     fun onPlayerStream(t: PageTab, url: String, method: String) {
         val id = YouTube.videoId(t.url) ?: return
-        val st = PlayerCapture.parse(url, method) ?: return
+        val st = PlayerCapture.parse(url, method)
         if (ytStreamLogged.add(id)) {
-            Diag.log("youtube", "$id player stream: method=$method sabr=${st.sabr} itag=${st.itag} mime=${st.mime} range=${st.hadRange} pot=${st.hasPot} n=${st.hasN} clen=${st.contentLength}")
+            val q = url.substringAfter('?', "")
+            Diag.log(
+                "youtube",
+                "$id player stream: method=$method path=${url.substringBefore('?').substringAfter(".com")} itag=${st?.itag ?: "none"} sabr=${st?.sabr ?: q.contains("sabr=1")} " +
+                    "mime=${st?.mime} range=${st?.hadRange} pot=${q.contains("pot=")} n=${q.contains("&n=")}",
+            )
+        }
+        if (st == null) {
+            // A media request without a format id is SABR: the format is chosen in the request body.
+            if (method.equals("POST", true) || url.contains("sabr=1")) ytSabr.add(id)
+            return
         }
         if (st.sabr) {
             ytSabr.add(id)
@@ -1147,7 +1164,7 @@ open class MainActivity : Activity() {
             val meta = o?.optJSONArray("f")?.let { runCatching { PlayerCapture.parseMeta(it.toString()) }.getOrNull() }.orEmpty()
             Diag.log("youtube", "$id page player: status=${o?.optString("s")} formats=${meta.size} sabrUrl=${o?.optBoolean("sabr")} levels=${o?.optJSONArray("levels")}")
             if (id in ytSabr) {
-                errorDialog("Can't download this video here", "On your connection YouTube streams this video with its newer protocol (SABR), which has no file addresses to save. Shunno cannot download it yet.")
+                errorDialog("Can't download this video here", "On your connection YouTube streams this video with its newer protocol (SABR), which has no file addresses to save. Sign in to YouTube in Shunno (open youtube.com, tap Sign in) and try again: Shunno can then ask YouTube with your own session.")
                 return@evaluateJavascript
             }
             val heights = PlayerCapture.heights(meta).ifEmpty { listOf(1080, 720, 480, 360) }
@@ -1173,7 +1190,7 @@ open class MainActivity : Activity() {
             val exact = videos.lastOrNull { heightOf[it.itag] == height }
             val waited = System.currentTimeMillis() - started
             if (id in ytSabr) {
-                errorDialog("Can't download this video here", "On your connection YouTube streams this video with its newer protocol (SABR), which has no file addresses to save. Shunno cannot download it yet.")
+                errorDialog("Can't download this video here", "On your connection YouTube streams this video with its newer protocol (SABR), which has no file addresses to save. Sign in to YouTube in Shunno (open youtube.com, tap Sign in) and try again: Shunno can then ask YouTube with your own session.")
                 return
             }
             val video = exact ?: if (waited > CAPTURE_WAIT_MS) videos.maxByOrNull { heightOf[it.itag] ?: 0 } else null
@@ -1248,11 +1265,11 @@ open class MainActivity : Activity() {
     /** Runs on a background thread; the request itself is made by the YouTube page (see page_shim.js). */
     private fun pageTransport(t: PageTab): YouTubeResolver.PageTransport? {
         if (Hosts.hostOf(t.url)?.let { it == "youtube.com" || it.endsWith(".youtube.com") } != true) return null
-        return YouTubeResolver.PageTransport { path, body, headers ->
+        return YouTubeResolver.PageTransport { path, body, headers, auth ->
             val id = java.util.UUID.randomUUID().toString()
             val f = java.util.concurrent.CompletableFuture<Pair<Int, String>>()
             netWaits[id] = f
-            val js = "window.$netFn && window.$netFn(${JSONObject.quote(id)}, ${JSONObject.quote(path)}, ${JSONObject.quote(body)}, ${JSONObject(headers.toMap())})"
+            val js = "window.$netFn && window.$netFn(${JSONObject.quote(id)}, ${JSONObject.quote(path)}, ${JSONObject.quote(body)}, ${JSONObject(headers.toMap())}, $auth)"
             ui.post { t.webView?.evaluateJavascript(js, null) ?: f.complete(null) }
             try {
                 f.get(15, java.util.concurrent.TimeUnit.SECONDS)

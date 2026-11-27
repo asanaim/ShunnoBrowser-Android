@@ -22,3 +22,11 @@ files (same owner, same license).
 The built in starter list (`app/src/main/assets/builtin_filters.txt`) was written for Shunno.
 
 The full Apache License 2.0 text: https://www.apache.org/licenses/LICENSE-2.0
+
+## yt-dlp EJS challenge solver 0.8.0 (`app/src/main/assets/ejs/`)
+
+https://github.com/yt-dlp/ejs. The Unlicense (public domain dedication). The minified bundle
+includes meriyah 6.1.4 (ISC License, Copyright 2019 and later, KFlash and others) and astring
+(MIT License, Copyright David Bonnet). Their license headers are kept in `lib.min.js`.
+Used to solve YouTube's signature and `n` challenges with YouTube's own TV player script, in a
+hidden WebView on the device.

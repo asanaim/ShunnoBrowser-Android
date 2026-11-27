@@ -207,10 +207,10 @@ object MediaJobs {
                 t.fileName = d.queryName(uri) ?: t.fileName
             }
             t.segmentMap = "[YouTube]"
-            d.fetchToUri(t, f.url, t.savedPath!!.toUri(), cookies, YouTube.CLIENT.userAgent)
+            d.fetchToUri(t, f.url, t.savedPath!!.toUri(), cookies, player.client.userAgent)
             d.publish(t.savedPath!!.toUri())
         } else {
-            downloadAndMux(d, t, formats[0].url, formats[1].url, cookies, YouTube.CLIENT.userAgent)
+            downloadAndMux(d, t, formats[0].url, formats[1].url, cookies, player.client.userAgent)
         }
     }
 

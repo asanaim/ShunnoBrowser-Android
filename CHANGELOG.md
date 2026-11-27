@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.3 (2026-11-27)
+
+### Fixed (from the owner's 1.0.2 diagnostics)
+- The page pill's "this video" row still took the old path (the page URL matched the pasted link
+  rule first) and failed with YouTube's "not a bot" answer; it now opens the quality list.
+- Diagnostics missed the player's media requests when they carried no format id (SABR).
+
+### Added
+- YouTube TV client (`tv_samsung`, yt-dlp's default) as the second client: sent through the YouTube
+  page with the user's own YouTube session when signed in (SAPISIDHASH header, as YouTube's own
+  pages send), otherwise without; its signature and `n` challenges are solved by yt-dlp's EJS
+  solver running YouTube's TV player script in a hidden WebView. Verified end to end against live
+  YouTube on the JVM (node running the same solver files): 27 formats, ranged downloads.
+- The solver WebView handles renderer loss (a missing handler would end the app).
+
 ## 1.0.2 (2026-11-27)
 
 ### Fixed (from the owner's diagnostics)

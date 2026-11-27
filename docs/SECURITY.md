@@ -30,9 +30,13 @@ Third party cookies blocked, ad and tracker blocking on, fingerprint shield on, 
 rejected, HTTPS-Only on, tracking parameters removed, WebView metrics off, no telemetry, no
 accounts. Safe Browsing is provided by Android System WebView (Google).
 
-YouTube downloads: on a YouTube video page Shunno sends one extra player request to
-`www.youtube.com` (the site already open), with the page's own visitor id and never with account
-cookies. Private tabs neither reuse nor store the normal session's visitor id. Media URLs are
+YouTube downloads: on a YouTube video page Shunno sends player requests to youtube.com (the site
+already open) with the page's own visitor id. The first client never carries account cookies. When
+YouTube refuses it, the TV client request is made by the YouTube page itself with the user's own
+YouTube session if signed in (cookies plus the SAPISIDHASH header YouTube's pages compute; the
+session never leaves the page or reaches Shunno's own code). Private tabs never send the session.
+The TV player script (2.5 MB, from youtube.com) runs only inside a hidden WebView with network
+loads blocked. Private tabs neither reuse nor store the normal session's visitor id. Media URLs are
 never stored; jobs keep only the video id and the chosen itags. The quality list is cached in
 memory for 30 minutes.
 

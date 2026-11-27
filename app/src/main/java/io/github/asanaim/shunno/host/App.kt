@@ -35,6 +35,7 @@ class App : Application() {
         super.onCreate()
         Diag.init(this)
         MediaJobs.appContext = this
+        YouTubeResolver.solver = JsSolver(this)
         store = Store(this)
         blocker = Blocker(this, scope, ::refreshAll)
         downloads = Downloads(this, store, scope, ::refreshAll)

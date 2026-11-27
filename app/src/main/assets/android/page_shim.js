@@ -72,11 +72,26 @@
   if (top && /(^|\.)youtube\.com$/.test(location.hostname)) {
     try {
       Object.defineProperty(window, '__SHUNNO_NET_FN__', {
-        value: function (id, path, body, headers) {
+        value: function (id, path, body, headers, auth) {
           if (typeof path !== 'string' || path.charAt(0) !== '/') return;
-          fetch(path, { method: 'POST', body: body, headers: headers, credentials: 'omit' })
-            .then(function (r) { return r.text().then(function (t) { send('NET:' + id + '|' + r.status + '|' + t); }); })
-            .catch(function (e) { send('NET:' + id + '|0|' + String(e)); });
+          // auth: the user's own YouTube session, with the SAPISIDHASH header YouTube's pages send.
+          var sid = auth ? (document.cookie.match(/(?:^|;\s*)(?:__Secure-3PAPISID|SAPISID)=([^;]+)/) || [])[1] : null;
+          var go = function (h) {
+            return fetch(path, { method: 'POST', body: body, headers: h, credentials: sid ? 'include' : 'omit' })
+              .then(function (r) { return r.text().then(function (t) { send('NET:' + id + '|' + r.status + '|' + t); }); });
+          };
+          var p;
+          if (sid && window.crypto && crypto.subtle) {
+            var ts = Math.floor(Date.now() / 1000);
+            p = crypto.subtle.digest('SHA-1', new TextEncoder().encode(ts + ' ' + sid + ' ' + location.origin)).then(function (buf) {
+              var hex = Array.prototype.map.call(new Uint8Array(buf), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+              var h = Object.assign({}, headers, { 'Authorization': 'SAPISIDHASH ' + ts + '_' + hex, 'X-Origin': location.origin, 'X-Goog-AuthUser': '0' });
+              return go(h);
+            });
+          } else {
+            p = go(headers);
+          }
+          p.catch(function (e) { send('NET:' + id + '|0|' + String(e)); });
         },
         writable: false,
         configurable: false

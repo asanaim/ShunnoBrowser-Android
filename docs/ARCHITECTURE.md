@@ -71,7 +71,7 @@ queue → probe (Range 0-0) → up to 16 segments written into a pending MediaSt
 | Windows UI (chrome.html) | 54 KB |
 | Page script, Readability, reader | 32 KB |
 | Resources, manifest, icons, adapter | 17 KB |
-| **Total release APK** | **339 KB** |
+| **Total release APK** | **408 KB** (YouTube challenge solver 158 KB uncompressed) |
 
 ## 6. Measurements (JVM 21 desktop, not a phone)
 
