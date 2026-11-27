@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.6 (2026-11-27)
+
+### Added
+- Address bar position: Controls, 📍 Address Bar, Top or Bottom. Saved with the global settings.
+  In bottom mode the page area ends above the toolbar and panels open upward from it.
+
+### Removed
+- The floating download button at the bottom right. The page download pill (tap a video) and
+  the Downloads panel remain the ways to start a download.
+
 ## 1.0.5 (2026-11-27)
 
 ### Fixed

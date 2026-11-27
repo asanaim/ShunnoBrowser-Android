@@ -44,6 +44,24 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   check('Settings and more opens the Controls drawer', sent.includes('DRAWER_OPEN:controls'), JSON.stringify(sent));
   check('Windows folder path is replaced in UI text', await page.evaluate(() => !document.body.innerText.includes('LOCALAPPDATA')));
   await page.screenshot({ path: path.join(out, 'phone-light-controls.png') });
+  // Address bar at the bottom (Android setting).
+  sent.length = 0;
+  const barBtn = await page.$('#android-bar-seg button[data-v="bottom"]');
+  if (barBtn) await barBtn.click();
+  check('Address Bar control sends ANDROID_BAR:bottom', !!barBtn && sent.includes('ANDROID_BAR:bottom'), JSON.stringify(sent));
+  sent.length = 0;
+  await page.evaluate(() => window.__androidBar(true));
+  await page.waitForTimeout(300);
+  const bb = await page.evaluate(() => { const r = document.querySelector('.chrome-shell').getBoundingClientRect(); return { bottom: Math.round(r.bottom), h: Math.round(r.height), vh: window.innerHeight, on: document.querySelector('#android-bar-seg button[data-v="bottom"]').classList.contains('on') }; });
+  const reported = sent.filter(x => x.startsWith('CHROME_H:')).map(x => +x.slice(9)).pop();
+  check('bottom mode pins the toolbar to the bottom edge', bb.bottom === bb.vh && bb.on, JSON.stringify(bb));
+  check('bottom mode reports the toolbar height, not its bottom edge', reported === bb.h && reported < 200, `${reported} vs ${bb.h}`);
+  const sheet = await page.evaluate(() => { const r = document.getElementById('floating-sheet').getBoundingClientRect(); const sh = document.querySelector('.chrome-shell').getBoundingClientRect(); return { sheetBottom: Math.round(r.bottom), shellTop: Math.round(sh.top), sheetTop: Math.round(r.top) }; });
+  check('bottom mode opens panels above the toolbar', sheet.sheetBottom <= sheet.shellTop && sheet.sheetTop >= 0, JSON.stringify(sheet));
+  await page.screenshot({ path: path.join(out, 'phone-address-bar-bottom.png') });
+  await page.evaluate(() => window.__androidBar(false));
+  await page.waitForTimeout(200);
+  check('top mode restores the toolbar at the top', await page.evaluate(() => Math.round(document.querySelector('.chrome-shell').getBoundingClientRect().top) === 0));
   sent.length = 0;
   const diag = await page.$('#android-diag button');
   if (diag) await diag.click();

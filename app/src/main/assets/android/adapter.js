@@ -10,12 +10,44 @@
   var post = ch.postMessage.bind(ch);
   try {
     Object.defineProperty(window, 'ipc', {
-      value: Object.freeze({ postMessage: function (m) { post(String(m)); } }),
+      value: Object.freeze({ postMessage: function (m) { post(barHeightFix(String(m))); } }),
+      writable: false,
+      configurable: false
+    });
+  } catch (e) {}
+  // Address bar at the bottom (Android setting): the toolbar block is pinned to the bottom edge, and
+  // its height is reported as its own height (the Windows script measures its bottom edge).
+  var bottom = false;
+  function shellHeight() {
+    var sh = document.querySelector('.chrome-shell');
+    return sh ? Math.ceil(sh.getBoundingClientRect().height) : 0;
+  }
+  function barHeightFix(m) {
+    if (bottom && m.indexOf('CHROME_H:') === 0) {
+      var h = shellHeight();
+      if (h > 0) { document.documentElement.style.setProperty('--abh', h + 'px'); return 'CHROME_H:' + h; }
+    }
+    return m;
+  }
+  try {
+    Object.defineProperty(window, '__androidBar', {
+      value: function (on) {
+        bottom = !!on;
+        document.documentElement.classList.toggle('bar-bottom', bottom);
+        var seg = document.getElementById('android-bar-seg');
+        if (seg) Array.prototype.forEach.call(seg.children, function (b) { b.classList.toggle('on', (b.dataset.v === 'bottom') === bottom); });
+        var h = bottom ? shellHeight() : Math.ceil((document.querySelector('.chrome-shell') || document.body).getBoundingClientRect().bottom);
+        if (bottom && h > 0) document.documentElement.style.setProperty('--abh', h + 'px');
+        if (h > 0) post('CHROME_H:' + h);
+      },
       writable: false,
       configurable: false
     });
   } catch (e) {}
   var css = [
+    'html.bar-bottom .chrome-shell{position:fixed!important;left:0;right:0;bottom:0;top:auto!important;border-bottom:0!important;border-top:1px solid var(--border)}',
+    // Panels open upward from the bottom toolbar instead of hanging over it.
+    'html.bar-bottom .floating-sheet{top:auto!important;bottom:calc(var(--abh,96px) + 8px)!important;max-height:calc(100vh - var(--abh,96px) - 24px)!important}',
     '.win-btn,.win-drag-spacer,.snap-flyout,#ext-puzzle,.ext-ic{display:none!important}',
     '[onclick*="EXT_ADD"],[onclick*="toggleDrawer(\'extensions\'"]{display:none!important}',
     '[onclick*="INSTALL_FFMPEG"],[onclick*="INSTALL_YTDLP"],[onclick*="OPEN_BIN_FOLDER"]{display:none!important}',
@@ -75,6 +107,32 @@
     card.appendChild(head);
     card.appendChild(meta);
     panel.appendChild(card);
+    // Address bar position (Android): Top or Bottom.
+    var bar = document.createElement('div');
+    bar.className = 'card';
+    bar.id = 'android-bar';
+    var bh = document.createElement('div');
+    bh.className = 'card-header';
+    var bt = document.createElement('span');
+    bt.className = 'card-title';
+    bt.textContent = '📍 Address Bar';
+    var seg = document.createElement('div');
+    seg.className = 'segmented';
+    seg.style.margin = '0';
+    seg.style.minWidth = '150px';
+    seg.id = 'android-bar-seg';
+    [['top', 'Top'], ['bottom', 'Bottom']].forEach(function (o) {
+      var b = document.createElement('button');
+      b.dataset.v = o[0];
+      b.textContent = o[1];
+      b.className = (o[0] === 'bottom') === bottom ? 'on' : '';
+      b.onclick = function () { post('ANDROID_BAR:' + o[0]); };
+      seg.appendChild(b);
+    });
+    bh.appendChild(bt);
+    bh.appendChild(seg);
+    bar.appendChild(bh);
+    panel.insertBefore(bar, card);
   }
   if (!add()) {
     var mo = new MutationObserver(function () { if (add()) mo.disconnect(); });

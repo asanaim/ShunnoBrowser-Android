@@ -30,7 +30,8 @@ Record device, Android and WebView versions.
 - [ ] Long press a link: menu; open in new tab stays in the background.
 - [ ] PiP: pill PiP button, toolbar PiP, home gesture while a video plays (Android 12+): video fills the PiP window; closing PiP restores the page.
 - [ ] Mobile Site off on a site: desktop layout loads once, no flicker; on again: mobile layout.
-- [ ] Tap a video on a video site: download pill; floating download button lists streams; HLS stream saves as MP4 with sound.
+- [ ] Controls, 📍 Address Bar, Bottom: toolbar moves to the bottom, page fills above it, Controls panel opens above the toolbar; Top restores it; the choice survives a restart.
+- [ ] Tap a video on a video site: download pill; the pill lists streams; HLS stream saves as MP4 with sound.
 - [ ] Vimeo: a non DRM video downloads with sound; a DRM video says it is protected.
 - [ ] Bing result to utorrent.com and bittorrent.com: no restart; if the page engine crashes, only that tab shows "This page stopped working".
 - [ ] Settings, Diagnostics, Share: report lists device, WebView version, recent errors.

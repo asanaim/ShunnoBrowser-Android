@@ -18,6 +18,8 @@ class QuickShortcut(var title: String, var url: String) {
 class GlobalSettings {
     var fullDarkMode = false
     var backgroundMediaPlay = true
+    /** Android only: the toolbar (tabs and address bar) at the bottom of the screen. */
+    var addressBarBottom = false
     var stripTrackingParams = true
     var blockPopups = true
     var autoPipOnBlur = false
@@ -62,7 +64,7 @@ class GlobalSettings {
     val activeEngine: SearchEngineEntry get() = searchEngines.getOrElse(activeSearchEngine) { searchEngines[0] }
 
     fun json(): JSONObject = JSONObject()
-        .put("full_dark_mode", fullDarkMode).put("background_media_play", backgroundMediaPlay)
+        .put("full_dark_mode", fullDarkMode).put("background_media_play", backgroundMediaPlay).put("address_bar_bottom", addressBarBottom)
         .put("strip_tracking_params", stripTrackingParams).put("block_popups", blockPopups)
         .put("auto_pip_on_blur", autoPipOnBlur).put("auto_clean_completed", autoCleanCompleted)
         .put("max_concurrent_downloads", maxConcurrentDownloads).put("on_queue_complete", onQueueComplete)
@@ -82,6 +84,7 @@ class GlobalSettings {
     fun load(o: JSONObject) {
         fullDarkMode = o.optBoolean("full_dark_mode", fullDarkMode)
         backgroundMediaPlay = o.optBoolean("background_media_play", backgroundMediaPlay)
+        addressBarBottom = o.optBoolean("address_bar_bottom", addressBarBottom)
         stripTrackingParams = o.optBoolean("strip_tracking_params", stripTrackingParams)
         blockPopups = o.optBoolean("block_popups", blockPopups)
         autoPipOnBlur = o.optBoolean("auto_pip_on_blur", autoPipOnBlur)

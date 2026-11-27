@@ -261,8 +261,6 @@ open class MainActivity : Activity() {
         chrome = createChrome()
         root.addView(pageArea, FrameLayout.LayoutParams(-1, -1))
         root.addView(peekBox, FrameLayout.LayoutParams(-1, -1))
-        fab = buildFab()
-        root.addView(fab, FrameLayout.LayoutParams(dp(52), dp(52), android.view.Gravity.BOTTOM or android.view.Gravity.END).apply { setMargins(0, 0, dp(18), dp(28)) })
         root.addView(chrome, FrameLayout.LayoutParams(-1, dp(chromeBarDp)))
         root.addView(fsBox, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
@@ -294,6 +292,7 @@ open class MainActivity : Activity() {
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
+                    view.evaluateJavascript("window.__androidBar && window.__androidBar(${g.addressBarBottom});", null)
                     chromeReady = true
                     lastJson = ""
                     render()
@@ -373,16 +372,22 @@ open class MainActivity : Activity() {
             overlay || home -> ViewGroup.LayoutParams.MATCH_PARENT
             else -> bar
         }
+        val bottom = g.addressBarBottom
         (chrome.layoutParams as FrameLayout.LayoutParams).let { lp ->
-            if (lp.height != chromeH) {
+            val gravity = if (bottom) android.view.Gravity.BOTTOM else android.view.Gravity.TOP
+            if (lp.height != chromeH || lp.gravity != gravity) {
                 lp.height = chromeH
+                lp.gravity = gravity
                 chrome.layoutParams = lp
             }
         }
         chrome.visibility = if (chromeH == 0) View.GONE else View.VISIBLE
         (pageArea.layoutParams as FrameLayout.LayoutParams).let { lp ->
-            if (lp.topMargin != bar) {
-                lp.topMargin = bar
+            val top = if (bottom) 0 else bar
+            val below = if (bottom) bar else 0
+            if (lp.topMargin != top || lp.bottomMargin != below) {
+                lp.topMargin = top
+                lp.bottomMargin = below
                 pageArea.layoutParams = lp
             }
         }
@@ -391,7 +396,6 @@ open class MainActivity : Activity() {
             if (split != null && !inPip) add(ensureWebView(tabs[split]))
         }
         showPages(wanted)
-        updateFab()
         peek?.let { p ->
             peekBox.visibility = View.VISIBLE
             val wv = p.webView ?: return@let
@@ -472,7 +476,6 @@ open class MainActivity : Activity() {
     }
 
     private fun render() {
-        updateFab()
         if (!chromeReady || isFinishing) return
         val json = snapshot().toString()
         if (json == lastJson) return
@@ -1160,7 +1163,7 @@ open class MainActivity : Activity() {
             }
             return
         }
-        onFabStreams(t)
+        openStreamsPanel(t)
     }
 
     // ---- IDM style YouTube: the page player's own streams ----------------------------------------
@@ -1449,31 +1452,8 @@ open class MainActivity : Activity() {
         return ext in DOWNLOADABLE_EXT
     }
 
-    // ---- Floating download button (touch has no hover to show the page's download pill) -----
-    private lateinit var fab: TextView
-
-    private fun buildFab(): TextView = TextView(this).apply {
-        text = "↓"
-        textSize = 22f
-        gravity = android.view.Gravity.CENTER
-        setTextColor(0xFFFFFFFF.toInt())
-        contentDescription = "Download video or file from this page"
-        background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xFF0A84FF.toInt()) }
-        elevation = dp(6).toFloat()
-        visibility = View.GONE
-        setOnClickListener { onFab() }
-    }
-
-    private fun onFab() {
-        val t = activeTab ?: return
-        if (YouTube.videoId(t.url) != null || isVimeoPage(t) && (Vimeo.videoId(t.url) != null || vimeoCache[t.id] != null)) {
-            showVideoChooser(t)
-            return
-        }
-        onFabStreams(t)
-    }
-
-    private fun onFabStreams(t: PageTab) {
+    /** Streams panel with the page's media (pages that are not YouTube or Vimeo). */
+    private fun openStreamsPanel(t: PageTab) {
         if (YouTube.videoId(t.url) != null && ytCache[t.id]?.id != YouTube.videoId(t.url)) youtubeFor(t, { _ -> requestRender() })
         drawerOpen = true
         layoutViews()
@@ -1484,13 +1464,6 @@ open class MainActivity : Activity() {
 
     private fun send(cmd: String) = onChromeMessage(cmd)
 
-    private fun updateFab() {
-        if (!::fab.isInitialized) return
-        val t = activeTab
-        val overlay = drawerOpen || engineMenuOpen || paletteOpen || sheetOpen || peek != null
-        val media = t != null && !t.isHome && (streams.isNotEmpty() || t.playingVideo || YouTube.videoId(t.url) != null || Vimeo.videoId(t.url) != null)
-        fab.visibility = if (media && !overlay && !isFullscreen && !inPip && customView == null) View.VISIBLE else View.GONE
-    }
 
     private fun openDownloads() {
         drawerOpen = true
@@ -2048,6 +2021,12 @@ open class MainActivity : Activity() {
             cmd.startsWith("DL_SHOW:") -> openDownloadsApp()
             cmd == "TOGGLE_FULLSCREEN" -> toggleFullscreen()
             cmd == "TRIGGER_PIP" -> startPip()
+            cmd.startsWith("ANDROID_BAR:") -> {
+                g.addressBarBottom = cmd.endsWith("bottom")
+                app.store.saveGlobal()
+                evalChrome("window.__androidBar && window.__androidBar(${g.addressBarBottom});")
+                layoutViews()
+            }
             cmd == "ANDROID_DIAG" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, "Shunno diagnostics").putExtra(Intent.EXTRA_TEXT, Diag.report(this)), "Share diagnostics"))
             cmd == "BACK" -> goBack()
