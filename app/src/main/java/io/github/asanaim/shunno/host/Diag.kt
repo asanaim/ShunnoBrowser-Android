@@ -27,6 +27,7 @@ object Diag {
         file = File(dir, "log.txt")
         crashFile = File(dir, "crash.txt")
         runCatching { file!!.readLines().takeLast(MAX_LINES).forEach(lines::addLast) }
+        runCatching { recordExits(context, dir) }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             runCatching {
@@ -34,6 +35,54 @@ object Diag {
             }
             previous?.uncaughtException(thread, e)
         }
+    }
+
+    /**
+     * Why the app's previous processes ended (Android 11+): a native crash inside the WebView, a
+     * system kill for memory and similar leave no Java stack trace. Native crash records carry the
+     * tombstone; its readable strings (library names, abort message) are kept.
+     */
+    private fun recordExits(context: Context, dir: File) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val mark = File(dir, "exits.seen")
+        val seen = runCatching { mark.readText().trim().toLong() }.getOrDefault(0L)
+        val am = context.getSystemService(android.app.ActivityManager::class.java) ?: return
+        val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, 8).filter { it.timestamp > seen }.sortedBy { it.timestamp }
+        for (e in exits) {
+            val reason = when (e.reason) {
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+                android.app.ApplicationExitInfo.REASON_CRASH -> "Java crash"
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "killed: low memory"
+                android.app.ApplicationExitInfo.REASON_ANR -> "not responding"
+                android.app.ApplicationExitInfo.REASON_SIGNALED -> "killed by signal ${e.status}"
+                android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "closed itself"
+                android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "closed by the user"
+                android.app.ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "dependency died (WebView?)"
+                android.app.ApplicationExitInfo.REASON_OTHER -> "other"
+                else -> "reason ${e.reason}"
+            }
+            val at = fmt.format(Date(e.timestamp))
+            var detail = ""
+            if (e.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || e.reason == android.app.ApplicationExitInfo.REASON_ANR) {
+                detail = runCatching {
+                    e.traceInputStream?.use { s ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        while (out.size() < 512 * 1024) {
+                            val n = s.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                        }
+                        val bytes = out.toByteArray()
+                        Regex("[\\x20-\\x7e]{6,}").findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value }
+                            .filter { it.contains(".so") || it.contains("bort") || it.contains("SIG") || it.contains("Check failed") || it.contains("Thread") }
+                            .distinct().take(25).joinToString(" | ")
+                    }.orEmpty()
+                }.getOrDefault("")
+            }
+            log("exit", "$at process ${e.processName}: $reason; ${e.description ?: ""}; importance=${e.importance} rss=${e.rss / 1024} MB ${detail.take(1500)}")
+        }
+        exits.maxOfOrNull { it.timestamp }?.let { mark.writeText(it.toString()) }
     }
 
     /** True once after a crash, so the next start can say so. */

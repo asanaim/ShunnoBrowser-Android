@@ -154,6 +154,7 @@ open class MainActivity : Activity() {
         registerBack()
         ui.postDelayed(::archiveTick, ARCHIVE_TICK_MS)
         if (isPrimary && Diag.takeCrashNotice()) toast("Shunno closed unexpectedly last time. To report it: Settings, Diagnostics, Share.")
+        if (isPrimary) ui.postDelayed(::checkWebViewVersion, 1500)
     }
 
     private fun toast(text: String) = android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
@@ -1136,6 +1137,7 @@ open class MainActivity : Activity() {
     fun onPlayerStream(t: PageTab, url: String, method: String) {
         val id = YouTube.videoId(t.url) ?: return
         val st = PlayerCapture.parse(url, method)
+        if (!url.substringBefore('?').endsWith("/videoplayback")) return // pings (generate_204) and the like
         if (ytStreamLogged.add(id)) {
             val q = url.substringAfter('?', "")
             Diag.log(
@@ -1236,9 +1238,38 @@ open class MainActivity : Activity() {
     }
 
     private fun errorDialog(title: String, message: String) {
-        chooser = dialogBuilder().setTitle(title).setMessage(message)
+        val b = dialogBuilder().setTitle(title).setMessage(message)
             .setNeutralButton("Share diagnostics") { _, _ -> onChromeMessage("ANDROID_DIAG") }
-            .setPositiveButton(android.R.string.ok, null).show()
+        // YouTube's "confirm you're not a bot": signing in is what YouTube asks for (and what yt-dlp does).
+        if (message.contains("Sign in to YouTube") && activeTab?.incognito == false) {
+            b.setPositiveButton("Sign in to YouTube") { _, _ ->
+                activeTab?.let { navigate(it, "https://accounts.google.com/ServiceLogin?service=youtube&continue=" + java.net.URLEncoder.encode("https://m.youtube.com/", "UTF-8")) }
+            }.setNegativeButton(android.R.string.cancel, null)
+        } else {
+            b.setPositiveButton(android.R.string.ok, null)
+        }
+        chooser = b.show()
+    }
+
+    /**
+     * An Android System WebView far behind current Chrome misses crash and security fixes (the owner's
+     * phone ran 131, from November 2024, two years old). Asked once per installed WebView version.
+     */
+    private fun checkWebViewVersion() {
+        val pkg = WebView.getCurrentWebViewPackage() ?: return
+        val major = pkg.versionName?.substringBefore('.')?.toIntOrNull() ?: return
+        if (major >= MIN_WEBVIEW_MAJOR) return
+        val mark = java.io.File(filesDir, "webview.warned")
+        if (runCatching { mark.readText() }.getOrNull() == pkg.versionName) return
+        mark.writeText(pkg.versionName.orEmpty())
+        Diag.log("webview", "out of date: ${pkg.packageName} ${pkg.versionName}")
+        dialogBuilder().setTitle("Update Android System WebView")
+            .setMessage("Shunno shows pages with Android System WebView ${pkg.versionName}, which is about two years out of date. Old versions crash on some sites and miss security fixes. Update it in Google Play (it is free and updates in the background).")
+            .setPositiveButton("Open Google Play") { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, "market://details?id=${pkg.packageName}".toUri())) }
+                    .onFailure { activeTab?.let { navigate(it, "https://play.google.com/store/apps/details?id=${pkg.packageName}") } }
+            }
+            .setNegativeButton("Later", null).show()
     }
 
     private fun pickAndEnqueue(t: PageTab, e: YtEntry, itag: Int?, via: String, threads: Int, delay: Long?) {
@@ -1461,7 +1492,8 @@ open class MainActivity : Activity() {
                 onMediaState(t, o.optBoolean("p"), o.optBoolean("a"), o.optBoolean("v"), ratio)
             }
             msg.startsWith("PIP_REQ:") -> if (msg.endsWith("none")) toast("No video on this page.") else startPip(fromPage = true)
-            msg.startsWith("NET:") -> msg.substringAfter(':').split('|', limit = 3).takeIf { it.size == 3 }?.let { (id, code, body) ->
+            msg.startsWith("NET:") -> msg.substringAfter(':').split('|', limit = 4).takeIf { it.size == 4 }?.let { (id, code, session, body) ->
+                if (netWaits.containsKey(id)) Diag.log("youtube", "page request: HTTP $code, YouTube sign in used=${session == "1"}")
                 netWaits.remove(id)?.complete((code.toIntOrNull() ?: 0) to body)
             }
             msg.startsWith("PROBE_STREAM:") -> json(msg)?.let { v ->
@@ -2732,6 +2764,9 @@ open class MainActivity : Activity() {
         )
 
         private const val CAPTURE_WAIT_MS = 12_000L
+
+        /** Chrome 131 was current in November 2024; anything older than this is a year or more behind. */
+        private const val MIN_WEBVIEW_MAJOR = 138
 
         /** The page player's own response, metadata only (status, title, formats, quality levels). */
         private const val YT_META_JS = "(function(){try{var p=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +

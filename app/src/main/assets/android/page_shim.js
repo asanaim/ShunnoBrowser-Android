@@ -78,7 +78,7 @@
           var sid = auth ? (document.cookie.match(/(?:^|;\s*)(?:__Secure-3PAPISID|SAPISID)=([^;]+)/) || [])[1] : null;
           var go = function (h) {
             return fetch(path, { method: 'POST', body: body, headers: h, credentials: sid ? 'include' : 'omit' })
-              .then(function (r) { return r.text().then(function (t) { send('NET:' + id + '|' + r.status + '|' + t); }); });
+              .then(function (r) { return r.text().then(function (t) { send('NET:' + id + '|' + r.status + '|' + (sid ? '1' : '0') + '|' + t); }); });
           };
           var p;
           if (sid && window.crypto && crypto.subtle) {
@@ -91,7 +91,7 @@
           } else {
             p = go(headers);
           }
-          p.catch(function (e) { send('NET:' + id + '|0|' + String(e)); });
+          p.catch(function (e) { send('NET:' + id + '|0|' + (sid ? '1' : '0') + '|' + String(e)); });
         },
         writable: false,
         configurable: false

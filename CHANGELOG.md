@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.4 (2026-11-27)
+
+From the owner's 1.0.3 diagnostics and screen recording:
+- YouTube refuses all four separate requests on the owner's connection while not signed in
+  (VISIONOS and TV, through the page and directly), and the page player uses SABR (no file
+  addresses). The download error now offers "Sign in to YouTube"; the log records whether a
+  YouTube sign in was used for each page request.
+- The Bing crash leaves no Java stack trace (the app process ends a few seconds after the results
+  load). At the next start Shunno now logs Android's record of why the previous process ended
+  (native crash with library names and abort message, memory kill, and so on).
+- Android System WebView older than 138 (the owner runs 131, from November 2024): a one time
+  prompt to update it in Google Play.
+- The player stream log line skips pings (`generate_204`) and records the first media request.
+
 ## 1.0.3 (2026-11-27)
 
 ### Fixed (from the owner's 1.0.2 diagnostics)
