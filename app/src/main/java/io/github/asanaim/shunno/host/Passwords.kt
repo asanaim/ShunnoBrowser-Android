@@ -232,7 +232,10 @@ class Passwords(context: Context) {
             if (s != "http" && s != "https") return null
             val host = Hosts.hostOf(url.trim()) ?: return null
             // A non default port is part of the origin (localhost:3000 and localhost:8080 are different apps).
-            val port = runCatching { java.net.URI(url.trim()).port }.getOrDefault(-1)
+            // The port from the authority alone: an unescaped character in the query or fragment
+            // would make the whole address unparsable and the port would be lost.
+            val authority = url.trim().substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
+            val port = Regex(":(\\d{1,5})$").find(authority)?.groupValues?.get(1)?.toInt() ?: -1
             val h = if (host.contains(':')) "[$host]" else host
             return if (port == -1 || (s == "https" && port == 443) || (s == "http" && port == 80)) "$s://$h" else "$s://$h:$port"
         }

@@ -295,10 +295,16 @@
   function bottomAsk() {
     if (!bottom) return;
     var scrim = document.getElementById('ask-scrim'), card = document.getElementById('ask-card'), btn = document.getElementById('btn-bookmark');
-    if (!scrim || !card || !btn || !scrim.classList.contains('anchored')) return;
+    if (!scrim || !card || !scrim.classList.contains('anchored')) return;
+    // Same anchor as the Windows code: the bookmark button when shown, otherwise the address field
+    // (New Tab page, "Add to Favorites"), whose hidden button would measure as 0 and put the card
+    // above the screen.
+    var url = document.getElementById('url-input');
+    var anchor = (btn && btn.offsetParent !== null) ? btn : (url && url.parentElement);
+    if (!anchor) return;
     // Anchored by its bottom edge above the button, so the card grows upward when it gets taller
     // (New Folder…) instead of over the toolbar.
-    var r = btn.getBoundingClientRect();
+    var r = anchor.getBoundingClientRect();
     card.style.top = 'auto';
     card.style.bottom = Math.round(window.innerHeight - r.top + 10) + 'px';
     card.style.maxHeight = Math.max(160, Math.round(r.top - 18)) + 'px';

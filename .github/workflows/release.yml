@@ -46,6 +46,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         if: steps.check.outputs.ok == 'true'
+        with:
+          validate-wrappers: true
 
       - name: Version must match the tag
         if: steps.check.outputs.ok == 'true'
@@ -59,9 +61,9 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0"
 
-      - name: Tests
+      - name: Tests and lint
         if: steps.check.outputs.ok == 'true'
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew testDebugUnitTest lintDebug
 
       - name: Build signed release
         if: steps.check.outputs.ok == 'true'
@@ -74,6 +76,9 @@ jobs:
           echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
           SHUNNO_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew assembleRelease
           rm -f "$RUNNER_TEMP/release.jks"
+          size=$(stat -c %s app/build/outputs/apk/release/app-release.apk)
+          echo "Release APK: $size bytes"
+          test "$size" -lt 1048576
           cp app/build/outputs/apk/release/app-release.apk ShunnoBrowser.apk
           cp ShunnoBrowser.apk "ShunnoBrowser-${GITHUB_REF_NAME#v}.apk"
           sha256sum ShunnoBrowser.apk > ShunnoBrowser.apk.sha256

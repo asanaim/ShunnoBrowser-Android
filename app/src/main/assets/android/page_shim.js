@@ -73,7 +73,8 @@
     try {
       Object.defineProperty(window, '__SHUNNO_NET_FN__', {
         value: function (id, path, body, headers, auth) {
-          if (typeof path !== 'string' || path.charAt(0) !== '/') return;
+          // Only YouTube's own API paths on this origin (never //other.host, which fetch reads as another site).
+          if (typeof path !== 'string' || path.indexOf('/youtubei/') !== 0) return;
           // auth: the user's own YouTube session, with the SAPISIDHASH header YouTube's pages send.
           var sid = auth ? (document.cookie.match(/(?:^|;\s*)(?:__Secure-3PAPISID|SAPISID)=([^;]+)/) || [])[1] : null;
           var go = function (h) {

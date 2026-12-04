@@ -265,7 +265,8 @@ open class MainActivity : Activity() {
         }
         pageArea = FrameLayout(this)
         peekBox = FrameLayout(this).apply { visibility = View.GONE; elevation = dp(8).toFloat() }
-        fsBox = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()); visibility = View.GONE }
+        // Above the Peek box (8 dp), so a video made full screen inside Peek is not covered by it.
+        fsBox = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()); visibility = View.GONE; elevation = dp(16).toFloat() }
         chrome = createChrome()
         root.addView(pageArea, FrameLayout.LayoutParams(-1, -1))
         root.addView(peekBox, FrameLayout.LayoutParams(-1, -1))
@@ -645,6 +646,11 @@ open class MainActivity : Activity() {
                 if (sourceOrigin.toString() == "https://player.vimeo.com" && msg.startsWith("VIMEO_CONFIG:")) safely("vimeo") { onVimeoConfig(t, msg.substringAfter(':')) }
                 return@addWebMessageListener
             }
+            // A vimeo.com page in the tab itself (not in a frame) hands over its config too.
+            if (msg.startsWith("VIMEO_CONFIG:")) {
+                if (isVimeoPage(t)) safely("vimeo") { onVimeoConfig(t, msg.substringAfter(':')) }
+                return@addWebMessageListener
+            }
             safely("page ${msg.substringBefore(':').take(20)}") { onPageMessage(t, msg) }
         }
         t.scripts.forEach { it.remove() }
@@ -746,6 +752,7 @@ open class MainActivity : Activity() {
         val t = tabs.removeAt(idx)
         if (t === mediaTab) stopMedia()
         ytCache.remove(t.id)
+        vimeoCache.remove(t.id)
         ytScheduled.remove(t.id)?.let(ui::removeCallbacks)
         app.permissions.dropTab(t.id)
         if (!t.incognito && !t.isHome) {
@@ -801,7 +808,7 @@ open class MainActivity : Activity() {
             done = true
             ui.post { runCatching { probe.stopLoading(); probe.destroy() } }
             if (url == null || url == "about:blank") return
-            Diag.log("popup", "opens as a tab: ${Hosts.hostOf(url) ?: url.substringBefore(':')}")
+            Diag.log("popup", "opens as a tab: ${Hosts.hostOf(url) ?: url.substringBefore(':')}", opener.incognito)
             ui.post {
                 if (Hosts.isHttpUrl(url)) {
                     newTab(url, opener.incognito, at = tabs.indexOf(opener) + 1)
@@ -909,7 +916,13 @@ open class MainActivity : Activity() {
      */
     private fun installScriptlets(t: PageTab, url: String): String? {
         val wv = t.webView ?: return null
-        if (!t.adblock || !Hosts.isHttpUrl(url) || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return null
+        if (!t.adblock) {
+            // Ad blocking off for this site (also when switched off in another tab): no scriptlets.
+            t.scriptletHandlers.values.forEach { it.remove() }
+            t.scriptletHandlers.clear()
+            return null
+        }
+        if (!Hosts.isHttpUrl(url) || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return null
         val host = Hosts.hostOf(url) ?: return null
         val gen = app.blocker.generation.get()
         if (t.scriptletGen != gen || t.scriptletView !== wv) {
@@ -1137,7 +1150,7 @@ open class MainActivity : Activity() {
                         onError(m)
                     } else if (then != null) {
                         menuNote = m
-                        app.downloads.addFailed("YouTube $id", YouTube.specUrl(id, "0"), m)
+                        app.downloads.addFailed("YouTube $id", YouTube.specUrl(id, "0"), m, t.incognito)
                         openDownloads()
                     }
                 }
@@ -1212,7 +1225,7 @@ open class MainActivity : Activity() {
             ytCache[t.id]?.takeIf { it.id == ytId }?.let { e -> listYouTube(t, e); return }
             val wait = dialogBuilder().setTitle("YouTube").setMessage("Reading the available qualities…").setNegativeButton(android.R.string.cancel, null).show()
             chooser = wait
-            if (ytBlocked.contains(ytId)) {
+            if (ytBlocked.contains(potKey(t, ytId))) {
                 wait.dismiss()
                 captureChooser(t, ytId)
                 return
@@ -1221,7 +1234,7 @@ open class MainActivity : Activity() {
                 if (wait.isShowing) wait.dismiss()
                 // YouTube refused the separate request ("not a bot"): download what the page's own player gets.
                 Diag.log("youtube", "$ytId: separate request refused, using the page player's streams", t.incognito)
-                ytBlocked.add(ytId)
+                ytBlocked.add(potKey(t, ytId))
                 captureChooser(t, ytId)
             })
             return
@@ -1251,6 +1264,8 @@ open class MainActivity : Activity() {
     private val ytSabr = HashSet<String>()
     private val ytPot = LinkedHashMap<String, String>()
 
+    private val MAX_PLAYLIST_TEXT = 4 * 1024 * 1024
+
     /** Proof of origin tokens of private tabs are kept apart from normal ones. */
     private fun potKey(t: PageTab, id: String) = if (t.incognito) "p|$id" else id
 
@@ -1261,7 +1276,7 @@ open class MainActivity : Activity() {
         if (!url.substringBefore('?').endsWith("/videoplayback")) return // pings (generate_204) and the like
         // TubeMate's method: the page player's proof of origin token, added to the page's own addresses.
         PlayerCapture.potOf(url)?.let { p -> synchronized(ytPot) { ytPot[potKey(t, id)] = p; if (ytPot.size > 20) ytPot.remove(ytPot.keys.first()) } }
-        if (ytStreamLogged.add(id)) {
+        if (ytStreamLogged.add(potKey(t, id))) {
             val q = url.substringAfter('?', "")
             Diag.log(
                 "youtube",
@@ -1272,14 +1287,14 @@ open class MainActivity : Activity() {
         }
         if (st == null) {
             // A media request without a format id is SABR: the format is chosen in the request body.
-            if (method.equals("POST", true) || url.contains("sabr=1")) ytSabr.add(id)
+            if (method.equals("POST", true) || url.contains("sabr=1")) ytSabr.add(potKey(t, id))
             return
         }
         if (st.sabr) {
-            ytSabr.add(id)
+            ytSabr.add(potKey(t, id))
             return
         }
-        val m = ytStreams.getOrPut(id) { LinkedHashMap() }
+        val m = ytStreams.getOrPut(potKey(t, id)) { LinkedHashMap() }
         m[st.itag] = st
         if (ytStreams.size > 20) ytStreams.remove(ytStreams.keys.first())
     }
@@ -1289,7 +1304,7 @@ open class MainActivity : Activity() {
             val o = runCatching { JSONObject(JSONArray("[$raw]").getString(0)) }.getOrNull()
             val meta = o?.optJSONArray("f")?.let { runCatching { PlayerCapture.parseMeta(it.toString()) }.getOrNull() }.orEmpty()
             Diag.log("youtube", "$id page player: status=${o?.optString("s")} formats=${meta.size} sabrUrl=${o?.optBoolean("sabr")} levels=${o?.optJSONArray("levels")}", t.incognito)
-            if (id in ytSabr) {
+            if (potKey(t, id) in ytSabr) {
                 errorDialog("Can't download this video here", "On your connection YouTube streams this video with its newer protocol (SABR), which has no file addresses to save. Sign in to YouTube in Shunno (open youtube.com, tap Sign in) and try again: Shunno can then ask YouTube with your own session.")
                 return@evaluateJavascript
             }
@@ -1310,12 +1325,12 @@ open class MainActivity : Activity() {
         val heightOf = meta.associate { it.itag to it.height }
         val started = System.currentTimeMillis()
         fun attempt() {
-            val got = ytStreams[id].orEmpty().values
+            val got = ytStreams[potKey(t, id)].orEmpty().values
             val audio = got.lastOrNull { it.isAudio }
             val videos = got.filter { it.isVideo }
             val exact = videos.lastOrNull { heightOf[it.itag] == height }
             val waited = System.currentTimeMillis() - started
-            if (id in ytSabr) {
+            if (potKey(t, id) in ytSabr) {
                 errorDialog("Can't download this video here", "On your connection YouTube streams this video with its newer protocol (SABR), which has no file addresses to save. Sign in to YouTube in Shunno (open youtube.com, tap Sign in) and try again: Shunno can then ask YouTube with your own session.")
                 return
             }
@@ -1425,7 +1440,7 @@ open class MainActivity : Activity() {
         }
         if (o == null) {
             menuNote = "YouTube offered no downloadable formats for this video."
-            app.downloads.addFailed(e.title, YouTube.specUrl(e.id, "0"), menuNote)
+            app.downloads.addFailed(e.title, YouTube.specUrl(e.id, "0"), menuNote, t.incognito)
             openDownloads()
             return
         }
@@ -1487,7 +1502,7 @@ open class MainActivity : Activity() {
                 } else if (opts.isEmpty()) {
                     error = if (cfg.drm) Hls.DRM_MESSAGE else "Vimeo offered no downloadable stream for this video."
                 }
-                Diag.log("vimeo", "${cfg.id}: ${opts.size} options${error?.let { ", $it" } ?: ""}")
+                Diag.log("vimeo", "${cfg.id}: ${opts.size} options${error?.let { ", $it" } ?: ""}", t.incognito)
                 VmEntry(cfg.id, cfg.title, opts, error)
             } catch (e: Exception) {
                 Diag.error("vimeo", e)
@@ -1521,7 +1536,7 @@ open class MainActivity : Activity() {
             e != null && (pasted == null || pasted == e.id) -> {
                 val o = e.options.firstOrNull()
                 if (o == null) {
-                    app.downloads.addFailed(e.title, url, e.error ?: "Vimeo offered no downloadable stream for this video.")
+                    app.downloads.addFailed(e.title, url, e.error ?: "Vimeo offered no downloadable stream for this video.", t.incognito)
                 } else {
                     askNotificationPermission()
                     app.downloads.enqueue(o.url, threads, "https://vimeo.com/", cookiesFor(t), "CHECK", null, t.incognito, "${e.title} (${o.label.replace(' ', '_')}).mp4", o.mime, true)
@@ -1529,7 +1544,7 @@ open class MainActivity : Activity() {
                 openDownloads()
             }
             pasted != null && Vimeo.videoId(t.url) != pasted -> {
-                app.downloads.addFailed("Vimeo $pasted", url, "Open this Vimeo video in Shunno and start it, then use its download button (Vimeo only gives the video to its own page).")
+                app.downloads.addFailed("Vimeo $pasted", url, "Open this Vimeo video in Shunno and start it, then use its download button (Vimeo only gives the video to its own page).", t.incognito)
                 openDownloads()
             }
             else -> toast("Start the video once so Shunno can read it, then tap download again.")
@@ -1537,18 +1552,42 @@ open class MainActivity : Activity() {
         return true
     }
 
-    private fun httpText(url: String, referer: String): String {
-        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-        try {
-            c.connectTimeout = 15_000
-            c.readTimeout = 20_000
-            app.downloads.userAgent?.let { c.setRequestProperty("User-Agent", it) }
-            c.setRequestProperty("Referer", referer)
-            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
-            return c.inputStream.use { it.readBytes().take(4 * 1024 * 1024).toByteArray() }.toString(Charsets.UTF_8)
-        } finally {
-            c.disconnect()
+    /**
+     * A Vimeo playlist: redirects followed by hand, each address checked like a download
+     * ([Hosts.mayConnect]), and at most 4 MB read.
+     */
+    private fun httpText(start: String, referer: String): String {
+        var url = start
+        repeat(6) {
+            if (!Hosts.mayConnect(url, null)) throw IOException("blocked: the address leads to the local network")
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            try {
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 15_000
+                c.readTimeout = 20_000
+                app.downloads.userAgent?.let { c.setRequestProperty("User-Agent", it) }
+                c.setRequestProperty("Referer", referer)
+                val code = c.responseCode
+                if (code in 300..399) {
+                    url = java.net.URI(url).resolve(c.getHeaderField("Location")?.trim() ?: throw IOException("Redirect without an address")).toString()
+                    return@repeat
+                }
+                if (code !in 200..299) throw IOException("HTTP $code")
+                val out = java.io.ByteArrayOutputStream()
+                c.inputStream.use { input ->
+                    val buf = ByteArray(32 * 1024)
+                    while (out.size() < MAX_PLAYLIST_TEXT) {
+                        val n = input.read(buf, 0, minOf(buf.size, MAX_PLAYLIST_TEXT - out.size()))
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                    }
+                }
+                return out.toString("UTF-8")
+            } finally {
+                c.disconnect()
+            }
         }
+        throw IOException("Too many redirects")
     }
 
     /** Streams panel rows: files and media, and video pages Shunno can resolve; not every link on the page. */
@@ -1608,7 +1647,7 @@ open class MainActivity : Activity() {
             }
             msg.startsWith("PIP_REQ:") -> if (msg.endsWith("none")) toast("No video on this page.") else startPip(fromPage = true)
             msg.startsWith("NET:") -> msg.substringAfter(':').split('|', limit = 4).takeIf { it.size == 4 }?.let { (id, code, session, body) ->
-                if (netWaits.containsKey(id)) Diag.log("youtube", "page request: HTTP $code, YouTube sign in used=${session == "1"}")
+                if (netWaits.containsKey(id)) Diag.log("youtube", "page request: HTTP $code, YouTube sign in used=${session == "1"}", t.incognito)
                 netWaits.remove(id)?.complete((code.toIntOrNull() ?: 0) to body)
             }
             msg.startsWith("PROBE_STREAM:") -> json(msg)?.let { v ->
@@ -2978,6 +3017,9 @@ open class MainActivity : Activity() {
             applySitePolicy(tb, tb.pageHost ?: "")
         }
         if (mediaTab != null && !g.backgroundMediaPlay) stopMedia()
+        // The page script of open tabs carries the old per site table (SponsorBlock, cookie banners,
+        // fingerprint protection): open pages are rebuilt, sleeping tabs get it when they wake.
+        tabs.filter { it.webView != null }.forEach { rebuild(it) }
         updateAutoPip()
         evalChrome("window.__androidBar && window.__androidBar(${g.addressBarBottom});")
         layoutViews()
@@ -2995,6 +3037,9 @@ open class MainActivity : Activity() {
         if (app.liveWindows().any { w -> w.tabs.any { it.incognito } || w.peek?.incognito == true }) return
         YouTubeResolver.forgetPrivate()
         synchronized(ytPot) { ytPot.keys.removeAll { it.startsWith("p|") } }
+        // Captured player streams and SABR / refusal marks of private tabs go with them.
+        listOf(ytBlocked, ytStreamLogged, ytSabr).forEach { set -> set.removeAll { it.startsWith("p|") } }
+        ytStreams.keys.removeAll { it.startsWith("p|") }
         runCatching {
             val store = ProfileStore.getInstance()
             if (PRIVATE_PROFILE !in store.allProfileNames) return

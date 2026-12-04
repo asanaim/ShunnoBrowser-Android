@@ -46,7 +46,14 @@ class App : Application() {
         https.enabled = store.global.httpsOnly
         downloads.setSpeedLimit(store.global.speedLimitBps)
         blocker.start()
-        if (store.global.autoUpdate) main.postDelayed({ updater.check() }, 20_000)
+        // Automatic update check at most once a day (docs/DEPLOYMENT.md), not on every start.
+        val prefs = getSharedPreferences("updater", MODE_PRIVATE)
+        if (store.global.autoUpdate && System.currentTimeMillis() - prefs.getLong("last_check", 0) > 24 * 3600_000L) {
+            main.postDelayed({
+                prefs.edit().putLong("last_check", System.currentTimeMillis()).apply()
+                updater.check()
+            }, 20_000)
+        }
     }
 
     fun register(a: MainActivity): Long {

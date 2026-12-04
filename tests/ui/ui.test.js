@@ -122,6 +122,20 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
     return { gap: Math.round(br.top - r.bottom), top: Math.round(r.top), anchoredBottom: card.style.bottom !== '' && card.style.top === 'auto' };
   });
   check('bottom mode: bookmark popup is anchored by its bottom edge (grows upward)', bm.skipped || bm.anchoredBottom, JSON.stringify(bm));
+  // New Tab page: the bookmark button is hidden, so "Add to Favorites" hangs from the address field.
+  await page.evaluate(() => { const c = document.querySelector('#ask-scrim .cancel'); if (c) c.click(); });
+  await page.waitForTimeout(300);
+  const fav = await page.evaluate(() => {
+    const b = document.getElementById('btn-bookmark'); if (b) b.style.display = 'none';
+    promptAddFavorite();
+    const r = document.getElementById('ask-card').getBoundingClientRect();
+    const f = document.getElementById('url-input').parentElement.getBoundingClientRect();
+    if (b) b.style.display = '';
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), fieldTop: Math.round(f.top), vh: window.innerHeight };
+  });
+  check('bottom mode: Add to Favorites (no bookmark button) stays on screen above the address field', fav.top >= 0 && fav.bottom <= fav.fieldTop, JSON.stringify(fav));
+  await page.evaluate(() => { const c = document.querySelector('#ask-scrim .cancel'); if (c) c.click(); });
+  await page.waitForTimeout(300);
   check('bottom mode: bookmark popup opens above its button', bm.skipped || (bm.gap >= 4 && bm.gap <= 16 && bm.top >= 0), JSON.stringify(bm));
   await page.screenshot({ path: path.join(out, 'phone-bottom-bookmark.png') });
   await page.evaluate(() => { try { askClose(false); } catch (e) {} });

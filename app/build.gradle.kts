@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.asanaim.shunno"
         minSdk = 29
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.1.0"
+        versionCode = 12
+        versionName = "1.1.1"
     }
 
     buildFeatures {
@@ -45,6 +45,8 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
+            // No build machine or repository metadata in the APK.
+            vcsInfo.include = false
         }
         debug {
             applicationIdSuffix = ".debug"

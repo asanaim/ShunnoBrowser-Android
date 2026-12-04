@@ -27,4 +27,13 @@ class NetGuardTest {
         assertTrue(Hosts.localStartHost("http://10.0.0.5/x") == "10.0.0.5")
         assertTrue(Hosts.localStartHost("https://example.com/x") == null)
     }
+
+    @Test fun otherIpv4SpellingsAreNotPublic() {
+        for (h in listOf("012.0.0.1", "0177.0.0.1", "127.1", "2130706433", "0x7f.0.0.1", "10.0.0.0x1", "1.2.3.04")) {
+            assertFalse(h, Hosts.isPublicHost(h))
+            assertFalse(h, Hosts.mayConnect("http://$h/x", null, res("93.184.216.34")))
+        }
+        assertTrue(Hosts.isPublicHost("12.0.0.1"))
+        assertTrue(Hosts.isPublicHost("example.com"))
+    }
 }

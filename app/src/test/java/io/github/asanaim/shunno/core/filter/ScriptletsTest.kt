@@ -112,4 +112,10 @@ class ScriptletsTest {
         assertTrue(e.shouldBlock("https://ads.example/x.js", "site.org"))
         assertFalse(e.shouldBlock("https://beacon.example/p", "site.org"))
     }
+
+    @Test fun excludedSubdomainKeepsElement() {
+        val e = engine("example.com,~shop.example.com##.ad-box")
+        assertTrue(e.cosmeticCss("www.example.com", listOf("ad-box"), emptyList()).contains(".ad-box"))
+        assertEquals("", e.cosmeticCss("shop.example.com", listOf("ad-box"), emptyList()))
+    }
 }

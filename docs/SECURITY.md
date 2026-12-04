@@ -90,3 +90,16 @@ checked against the code:
   times and cancellation inside the merge step (no failing input known); `RateLimiter` sleeping up to
   5 s (cancellation is delayed, not lost); `UrlResolver` was already tested but unused, it is now
   used.
+
+## Second audit review (1.1.1)
+
+A second audit of 1.1.0 reported 0 critical, 3 high, 5 medium and 8 low findings. All were checked
+against the code and all were true; all were fixed, with these notes:
+
+- `META-INF/com/android/build/gradle/app-metadata.properties` (56 bytes, the build tool's version)
+  is added by the Android Gradle Plugin after resource exclusion and stays; repository metadata
+  (`version-control-info.textproto`) is removed.
+- `~site` on cosmetic rules is implemented as an exception for that site and selector; a second
+  rule hiding the same selector on the excluded site is then unhidden too (rare).
+- Residual: the local network check resolves a name before the connection, which resolves it
+  again; a name that changes its answer between the two (DNS rebinding) is not covered.

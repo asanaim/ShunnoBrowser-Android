@@ -44,7 +44,6 @@ Windows behaviour is reproduced. **Adapted** means Android needs a different mec
 | Set as default browser | Same | Android default browser request |
 | Picture-in-Picture | Adapted | Android PiP; the page video fills the PiP window (no web PiP API in WebView); auto PiP on the home gesture on Android 12+ |
 | Background play | Same | Playing tabs stay attached when switched away; media playback foreground service with lock screen controls when the app is in the background |
-| Picture-in-Picture button, auto PiP on leaving | Adapted | Android PiP of the full screen video (WebView has no web PiP) |
 | Playback speed | Same | |
 | Favorites bar, New Tab favorites | Same | |
 
@@ -95,7 +94,7 @@ Windows behaviour is reproduced. **Adapted** means Android needs a different mec
 | Floating download pill, stream sniffer, size probing, grab page links | Same | |
 | HLS (.m3u8) | Adapted | Built in: variants, byte ranges, fMP4, AES-128; joined without re-encoding. DRM (SAMPLE-AES, Widevine) is refused |
 | DASH video + audio merge | Adapted | Android MediaMuxer (MP4 or WebM); fails only for codec pairs Android cannot mux |
-| YouTube download through yt-dlp | Adapted | yt-dlp cannot run on Android; Shunno asks YouTube's player API itself (VISIONOS client, no cipher or PO token as of Nov 2026) and merges with MediaMuxer. "Best quality" and "Audio" rows work; "Audio as FLAC" saves the original audio (no FFmpeg). Breaks when YouTube changes clients; fixed by an app update. Pausing a YouTube or DASH job restarts that file from zero on resume (single HTTP files resume per segment) |
+| YouTube download through yt-dlp | Adapted | yt-dlp cannot run on Android; Shunno reads the page player's own response and token first (TubeMate's method), then asks YouTube's player API (VISIONOS, then TV_SAMSUNG with the signed in session), then captures the page player's requests; parts are merged with MediaMuxer. Pages that stream only with SABR offer only the combined 360p file. "Best quality" and "Audio" rows work; "Audio as FLAC" saves the original audio (no FFmpeg). Breaks when YouTube changes clients; fixed by an app update. Pausing a YouTube or DASH job restarts that file from zero on resume (single HTTP files resume per segment) |
 | FFmpeg and yt-dlp installers | Not possible | Same reason; hidden by the adapter |
 | Engine native downloads (takeover off) | Adapted | Android DownloadManager |
 | Files generated inside a page (blob:) | Not yet | Planned: page side transfer through the message channel |

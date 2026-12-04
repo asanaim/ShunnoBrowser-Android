@@ -133,7 +133,9 @@ object Hosts {
         if (parts.size != 4) return null
         val out = ByteArray(4)
         for ((i, p) in parts.withIndex()) {
-            if (p.isEmpty() || p.length > 3 || !p.all { it in '0'..'9' }) return null
+            // Leading zeros are refused: the system resolver reads "012" as octal (10), so a host
+            // like 012.0.0.1 would pass as public 12.0.0.1 yet connect to 10.0.0.1.
+            if (p.isEmpty() || p.length > 3 || !p.all { it in '0'..'9' } || (p.length > 1 && p[0] == '0')) return null
             val v = p.toInt()
             if (v > 255) return null
             out[i] = v.toByte()
@@ -147,8 +149,18 @@ object Hosts {
         return !(
             d.isEmpty() || d == "localhost" || d.endsWith(".localhost") || d.endsWith(".local") ||
                 d.endsWith(".internal") || d.endsWith(".lan") || d.endsWith(".home.arpa") ||
-                !d.contains('.')
+                !d.contains('.') || looksNumeric(d)
             )
+    }
+
+    /**
+     * A name the system resolver may read as an IPv4 address in another form: octal or hex parts
+     * (0177.0.0.1, 0x7f.1), shortened forms (127.1) or a single number (2130706433). No real
+     * domain ends in a number, so these are never public.
+     */
+    private fun looksNumeric(d: String): Boolean {
+        val last = d.substringAfterLast('.')
+        return last.isNotEmpty() && (last.all { it in '0'..'9' } || (last.startsWith("0x") && last.drop(2).all { it in '0'..'9' || it in 'a'..'f' }))
     }
 
     /** Public unicast IPv4 or IPv6 address, including IPv4 embedded in IPv6. */

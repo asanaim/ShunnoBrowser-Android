@@ -18,7 +18,8 @@ start = rs.index('pub const CHROME_HTML: &str = r##"') + len('pub const CHROME_H
 end = rs.index('"##', start)
 (dst / "chrome.html").write_text(rs[start:end], encoding="utf-8")
 
-for name in ["content_guard.min.js", "readability.min.js", "reader.js", "offline_page.js"]:
+# offline_page.js is not copied: the host builds the offline page itself (Support.offlinePage).
+for name in ["content_guard.min.js", "readability.min.js", "reader.js"]:
     (dst / name).write_bytes((src / "assets/js" / name).read_bytes())
 
 version = next(l.split('"')[1] for l in (src / "Cargo.toml").read_text().splitlines() if l.startswith("version"))

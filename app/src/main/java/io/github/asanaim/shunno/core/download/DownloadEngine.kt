@@ -243,10 +243,7 @@ class DownloadEngine(
             conn.setRequestProperty("Accept-Encoding", "identity")
             request.userAgent?.let { conn.setRequestProperty("User-Agent", it) }
             // After a redirect to another host only the page's origin is sent, as browsers do by default.
-            request.referer?.let { r ->
-                val sameHost = Hosts.hostOf(current) == Hosts.hostOf(url)
-                conn.setRequestProperty("Referer", if (sameHost) r else originOf(r))
-            }
+            request.referer?.let { r -> refererFor(r, url, current)?.let { conn.setRequestProperty("Referer", it) } }
             request.cookies(current)?.takeIf { it.isNotBlank() }?.let { conn.setRequestProperty("Cookie", it) }
             extra.forEach { (k, v) -> conn.setRequestProperty(k, v) }
             val code = conn.responseCode
@@ -264,6 +261,16 @@ class DownloadEngine(
 
     companion object {
         private const val MAX_REDIRECTS = 8
+
+        /**
+         * Referer for a hop: the page address while on the start host, its origin on another host,
+         * nothing when an https page leads to an http address.
+         */
+        fun refererFor(referer: String, start: String, current: String): String? = when {
+            referer.startsWith("https:", true) && current.startsWith("http:", true) -> null
+            Hosts.hostOf(current) == Hosts.hostOf(start) -> referer
+            else -> originOf(referer)
+        }
 
         /** `https://host[:port]/` of a URL, or the URL itself if it cannot be parsed. */
         fun originOf(u: String): String = try {

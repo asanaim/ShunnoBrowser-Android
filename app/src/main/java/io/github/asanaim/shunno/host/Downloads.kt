@@ -187,12 +187,23 @@ class Downloads(private val context: Context, private val store: Store, private 
     fun hasActive(): Boolean = synchronized(lock) { tasks.any { it.status == "DOWNLOADING" || it.status == "MUXING" || it.status == "QUEUED" } }
     fun runningCount(): Int = synchronized(lock) { tasks.count { it.status == "DOWNLOADING" || it.status == "MUXING" } }
 
+    /**
+     * Writes the queue on one background thread (UI, ticker and download threads all ask for it).
+     * Requests made while a write is pending share it, and the writer takes the list as it is then,
+     * so the file never goes back to an older state and the UI thread never waits for the disk.
+     */
     private fun save() {
-        // Downloads from private tabs stay in the list for this session only: their address, file name
-        // and referrer are never written to disk (the saved file itself is kept, as in other browsers).
-        val text = synchronized(lock) { JSONArray().apply { tasks.filter { !it.fromPrivate }.forEach { put(it.persistJson()) } }.toString() }
-        store.write("downloads_queue.json", text)
+        if (savePending.compareAndSet(false, true)) saver.execute {
+            savePending.set(false)
+            // Downloads from private tabs stay in the list for this session only: their address, file name
+            // and referrer are never written to disk (the saved file itself is kept, as in other browsers).
+            val text = synchronized(lock) { JSONArray().apply { tasks.filter { !it.fromPrivate }.forEach { put(it.persistJson()) } }.toString() }
+            store.write("downloads_queue.json", text)
+        }
     }
+
+    private val savePending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val saver = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "shunno-dl-save").apply { isDaemon = true } }
 
     fun setSpeedLimit(bps: Long) = limiter.setLimit(bps)
 
@@ -304,11 +315,13 @@ class Downloads(private val context: Context, private val store: Store, private 
                 // A private download never falls back to the normal profile's (signed in) cookies.
                 val source = if (t.fromPrivate) privateCookies() else CookieManager.getInstance()
                 if (source == null) {
-                    t.status = "ERROR"
+                    // "FAILED" (the list knows it: Retry, the Failed filter, Clear finished); the
+                    // list is still refreshed below.
+                    t.status = "FAILED"
                     t.errorMessage = "The private tab's cookies are gone; start the download again from a private tab."
-                    return
+                } else {
+                    cookieSources[id] = source
                 }
-                cookieSources[id] = source
             }
         }
         save()
@@ -333,15 +346,17 @@ class Downloads(private val context: Context, private val store: Store, private 
     }
 
     /** A row that failed before it could start (e.g. a video page that offers no downloadable file). */
-    fun addFailed(name: String, url: String, message: String) {
+    /** [fromPrivate]: from a private tab, so it is kept out of the queue file and the diagnostics. */
+    fun addFailed(name: String, url: String, message: String, fromPrivate: Boolean = false) {
         synchronized(lock) {
             tasks.add(0, DlTask(nextId++, url, FileNames.sanitize(name), DlTask.KIND_HTTP).apply {
                 status = "FAILED"
                 errorMessage = message
                 category = DlTask.category(fileName)
+                this.fromPrivate = fromPrivate
             })
         }
-        Diag.log("download", "$name: $message")
+        Diag.log("download", "$name: $message", fromPrivate)
         save()
         onChange()
     }

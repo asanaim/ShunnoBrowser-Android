@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.1.1 (2026-12-04)
+
+### Changed
+- App icon: the Windows mark (same ring geometry, opening and yellow dot as `make_icon.py`);
+  the dot was white and the ring smaller.
+
+### Security and privacy (second audit round; see docs/SECURITY.md)
+- Hosts written with leading zeros or in short or numeric form (`012.0.0.1`, `127.1`,
+  `2130706433`, `0x7f.1`) are never public: the system resolver reads them as other addresses
+  (`012` is octal 10).
+- Private tabs: failed private downloads stay out of the queue file and diagnostics; three more
+  diagnostic lines skip private tabs; captured YouTube streams and SABR marks are kept per profile
+  and cleared with private data; Vimeo answers are dropped when their tab closes.
+- The download queue is written on one background thread (it was written from three threads at
+  once and on the UI thread); other settings files are written in order off the UI thread.
+- Vimeo playlists: redirects checked like downloads, at most 4 MB read while reading.
+- YouTube's in-page request helper accepts only `/youtubei/` paths.
+- Referer: full on the start host, origin on another host, none from https to http (also HLS).
+
+### Fixed
+- A vimeo.com page in the tab itself (not a frame) now hands over its video config.
+- Bottom mode: Add to Favorites on the New Tab page opened above the screen.
+- Full screen video inside Peek was covered by the Peek box.
+- `example.com,~shop.example.com##.ad`: the excluded subdomain keeps the element.
+- Turning ad blocking off for a site in another tab now also removes its scriptlets here.
+- Reset Settings rebuilds open pages (their per site table was the old one).
+- A private download that cannot resume shows as Failed (it showed an unknown state).
+- YouTube solver: cache files written whole; a failed load is reported.
+- Saved passwords keep the port when the address has unescaped characters after it.
+- Automatic update check at most once a day (was every start).
+- No unused offline page script or repository metadata in the APK; release.yml validates the
+  Gradle wrapper, runs lint and checks the 1 MB size budget like CI.
+
 ## 1.1.0 (2026-12-04)
 
 Interface and page script synced from Shunno Browser for Windows v2.48.0 (was v2.38.0).

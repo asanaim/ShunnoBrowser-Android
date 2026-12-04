@@ -1,7 +1,7 @@
 # Shunno Browser for Android (শূন্য ব্রাউজার)
 
 The Android edition of [Shunno Browser for Windows](https://github.com/asanaim/ShunnoBrowser):
-the same interface, the same features where Android allows them, in a **408 KB** APK.
+the same interface, the same features where Android allows them, in a **431 KB** APK.
 
 ## Download
 
@@ -12,7 +12,7 @@ Signing certificate SHA-256: `c13d498b13ba052bb6beea9c628dc8ec370afdd1636a994060
 Releases published from version tags (see `docs/DEPLOYMENT.md`) carry the same file as
 `releases/latest/download/ShunnoBrowser.apk`; the in-app updater reads those releases.
 
-Status: **1.1.0, preview quality.** Lint, JVM tests and UI integration checks pass. The owner
+Status: **1.1.1, preview quality.** Lint, JVM tests and UI integration checks pass. The owner
 tests each release on a phone and in BlueStacks; what has not been checked on a device is listed
 in [Known limitations](#known-limitations).
 
@@ -89,7 +89,7 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 ./gradlew assembleDebug        # 2.4 MB: not shrunk, for development only
 ./gradlew assemblePreview      # 343 KB: release code signed with the debug key, for testers
 ./gradlew installDebug         # to a phone with USB debugging
-./gradlew assembleRelease      # 408 KB; signing: docs/DEPLOYMENT.md
+./gradlew assembleRelease      # 431 KB; signing: docs/DEPLOYMENT.md
 ```
 
 ## Test

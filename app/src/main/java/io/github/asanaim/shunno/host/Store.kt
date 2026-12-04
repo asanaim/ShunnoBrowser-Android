@@ -241,14 +241,14 @@ class Store(context: Context) {
 
     fun policy(host: String): SitePolicy = sitePolicies[host] ?: SitePolicy()
 
-    fun saveGlobal() = write("settings.json", global.json().toString())
-    fun savePolicies() = write(
+    fun saveGlobal() = writeLater("settings.json", global.json().toString())
+    fun savePolicies() = writeLater(
         "site_policies.json",
         JSONObject().apply { sitePolicies.filter { !it.value.isDefault() }.forEach { (k, v) -> put(k, v.json()) } }.toString(),
     )
-    fun saveBookmarks() = write("bookmarks.json", JSONArray().apply { bookmarks.forEach { put(it.json()) } }.toString())
-    fun saveHistory() = write("history.json", JSONArray().apply { history.take(HISTORY_CAP).forEach { put(it.json()) } }.toString())
-    fun saveGroups() = write("groups.json", JSONArray().apply { groups.forEach { put(it.json()) } }.toString())
+    fun saveBookmarks() = writeLater("bookmarks.json", JSONArray().apply { bookmarks.forEach { put(it.json()) } }.toString())
+    fun saveHistory() = writeLater("history.json", JSONArray().apply { history.take(HISTORY_CAP).forEach { put(it.json()) } }.toString())
+    fun saveGroups() = writeLater("groups.json", JSONArray().apply { groups.forEach { put(it.json()) } }.toString())
 
     fun recordVisit(title: String, url: String) {
         history.removeAll { it.url == url }
@@ -295,7 +295,19 @@ class Store(context: Context) {
         null
     }
 
-    fun write(name: String, text: String) {
+    /**
+     * The text is taken now (on the caller's thread, so later changes cannot reorder it) and written on
+     * one background thread in order: history on every visit no longer waits for the disk on the UI
+     * thread.
+     */
+    fun writeLater(name: String, text: String) = writer.execute { write(name, text) }
+
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "shunno-store").apply { isDaemon = true } }
+
+    /** One writer per file: two AtomicFile writes of the same file share its temporary file. */
+    private val writeLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    fun write(name: String, text: String) = synchronized(writeLocks.getOrPut(name) { Any() }) {
         val f = AtomicFile(File(dir, name))
         val out = f.startWrite()
         try {

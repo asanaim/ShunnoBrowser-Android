@@ -96,6 +96,8 @@ object FilterParser {
         val usable = positive.filter { !it.contains('*') && hostOnly.matches(it) }
         if (usable.isEmpty()) return false
         usable.forEach { into.addCosmetic(it, selector) }
+        // example.com,~shop.example.com##.ad: the excluded subdomain keeps the element.
+        domains.filter { it.startsWith("~") }.map { it.substring(1) }.filter { hostOnly.matches(it) }.forEach { into.addCosmeticException(it, selector) }
         return true
     }
 

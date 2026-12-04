@@ -43,7 +43,11 @@ class JsSolver(private val context: Context) : ChallengeSolver {
     override fun solve(playerJs: String, n: List<String>, sig: List<String>): Pair<Map<String, String>, Map<String, String>> {
         if (n.isEmpty() && sig.isEmpty()) return emptyMap<String, String>() to emptyMap()
         check(Looper.myLooper() != Looper.getMainLooper()) { "solve() blocks; call it off the main thread" }
-        ensureLoaded().get(20, TimeUnit.SECONDS)
+        try {
+            ensureLoaded().get(20, TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw IOException(e.cause?.message ?: "Solver page failed to load")
+        }
         val result = CompletableFuture<String?>()
         // A thrown error comes back as its text instead of a bare null.
         val script = "(function(){try{return JSON.stringify(jsc(" + YouTube.solverInput(playerJs, n, sig) + "));}catch(e){return '!'+String(e&&e.message||e);}})()"
@@ -124,7 +128,7 @@ class JsSolver(private val context: Context) : ChallengeSolver {
         if (f.length() > 100_000) return f.readText()
         val text = httpText(YouTube.tvPlayerUrl(id), 8 * 1024 * 1024)
         if (YouTube.signatureTimestamp(text) == null) throw IOException("Unexpected YouTube player script")
-        f.writeText(text)
+        writeCache(f, text)
         dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() }
         return text
     }
@@ -135,7 +139,7 @@ class JsSolver(private val context: Context) : ChallengeSolver {
         if (f.length() > 100_000) return f.readText()
         val text = httpText("https://www.youtube.com$path", 8 * 1024 * 1024)
         if (text.length < 100_000) throw IOException("Unexpected YouTube player script")
-        f.writeText(text)
+        writeCache(f, text)
         dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.delete() }
         return text
     }
@@ -161,5 +165,12 @@ class JsSolver(private val context: Context) : ChallengeSolver {
         } finally {
             c.disconnect()
         }
+    }
+
+    /** Written whole under another name, then renamed: a parallel reader never sees half a script. */
+    private fun writeCache(f: File, text: String) {
+        val tmp = File(f.parentFile, f.name + "." + Thread.currentThread().id + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(f)) tmp.delete()
     }
 }

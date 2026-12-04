@@ -371,7 +371,8 @@ object MediaJobs {
             c.connectTimeout = 20_000
             c.readTimeout = 30_000
             d.userAgent?.let { c.setRequestProperty("User-Agent", it) }
-            t.referer?.let { c.setRequestProperty("Referer", it) }
+            // As DownloadEngine: the full referrer on the start host, its origin elsewhere, none to http.
+            t.referer?.let { r -> io.github.asanaim.shunno.core.download.DownloadEngine.refererFor(r, start, url)?.let { c.setRequestProperty("Referer", it) } }
             cookies.getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
             range?.let { c.setRequestProperty("Range", "bytes=${it.first}-${it.last}") }
             val job = currentCoroutineContext()[kotlinx.coroutines.Job]

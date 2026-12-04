@@ -4,11 +4,11 @@
 
 | Suite | Count | What it proves |
 | :--- | :--- | :--- |
-| JVM `core` tests | 29 | URL handling, HTTPS-Only, sanitizer, filter engine (incl. generic hiding, cache integrity, real list benchmark), filenames, download engine against a local HTTP server, fuzzing |
-| JVM `HostLogicTest` | 8 | Windows `sanitize_url` rules, LAN guard, wildcard batches, categories, user script @match, update version order, password origins, speed limiter accuracy, site flag order |
-| UI tests (`tests/ui`, Chromium) | 51 checks | Muted play is not audible, unmuting is; Tap over a video shows the download pill, tap elsewhere does not; PiP button reaches the host; request helper only on YouTube; Diagnostics card; The Windows toolbar with the Android adapter: no script errors at phone, dark and tablet sizes; tablet portrait and landscape, Chromebook 1366x768 and a 600 px window, 1920x1080: no overflow, address field usable, toolbar height reported; YouTube quality rows in the Streams panel send the spec URL; viewport; desktop controls hidden; `window.ipc` cannot be replaced; drawers, address field, shortcuts and permission prompt send the right commands; the page script with the Android shim: token on every message, class and id report, host CSS applied, channel not replaceable, mute |
+| JVM `core` tests | see the run line below | URL handling, HTTPS-Only, sanitizer, filter engine (incl. generic hiding, cache integrity, real list benchmark), filenames, download engine against a local HTTP server, fuzzing |
+| JVM `HostLogicTest` | see the run line below | Windows `sanitize_url` rules, LAN guard, wildcard batches, categories, user script @match, update version order, password origins, speed limiter accuracy, site flag order |
+| UI tests (`tests/ui`, Chromium) | see the run line below | Muted play is not audible, unmuting is; Tap over a video shows the download pill, tap elsewhere does not; PiP button reaches the host; request helper only on YouTube; Diagnostics card; The Windows toolbar with the Android adapter: no script errors at phone, dark and tablet sizes; tablet portrait and landscape, Chromebook 1366x768 and a 600 px window, 1920x1080: no overflow, address field usable, toolbar height reported; YouTube quality rows in the Streams panel send the spec URL; viewport; desktop controls hidden; `window.ipc` cannot be replaced; drawers, address field, shortcuts and permission prompt send the right commands; the page script with the Android shim: token on every message, class and id report, host CSS applied, channel not replaceable, mute |
 
-Last run 2026-12-04 (1.1.0): 84 of 84 JVM tests run (5 live network checks skipped), 71 of 71 UI checks, lint 0 errors.
+Last run 2026-12-04 (1.1.1): 91 JVM tests (86 run, 5 live network checks skipped, 0 failures), 72 of 72 UI checks, lint 0 errors.
 
 ## Not automated
 
