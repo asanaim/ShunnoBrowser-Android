@@ -64,3 +64,29 @@ for private tabs it shows "Private tab" only.
   user is entitled to save. Shunno is not distributed through Google Play, which rejects YouTube
   downloaders.
 - No device or penetration test has been performed yet.
+
+## External audit review (1.1.0)
+
+An external audit of 1.0.9 reported 1 critical, 7 high, 7 medium and 4 low findings. Each was
+checked against the code:
+
+- Fixed (true): local network access through redirects, HLS playlists and line breaks in page
+  reported URLs; private tab leaks (saved Block answers, silent fallback to a normal tab, last tab
+  wipe, third party cookie setting, download queue file, cookie fallback, shared YouTube answers,
+  diagnostics); vault overwrite after a failed open and port agnostic password fill; type scoped
+  filter exceptions; one user script error stopping the page script and per render hashing;
+  filter settings races; foreground service races; site switches applied after restore; live
+  background play and Auto PiP; panels hidden in full screen; empty session after an early exit;
+  partial camera and microphone grants; popup probe fetch; solver wait on renderer death; 416
+  probe; cancellable HLS retries; YouTube body cap; UI thread imports; Windows text; bottom
+  bookmark card growth; release workflow; date formatter; pending requests across navigation;
+  top level `data:`; concurrent update checks; documentation drift.
+- Not a defect: "Peek hidden behind the toolbar". The Peek box has an 8 dp elevation, so it draws
+  and receives touches above the toolbar view regardless of child order.
+- Not adopted: regex backtracking caps (rules come only from the fixed list catalog over https and
+  from the user's own filters); `@match` subdomain matching and "no @match runs everywhere" (same
+  behaviour as Windows; each script runs only after approval and shows its pattern); the YouTube
+  download retry without the page transport (a download can outlive its tab); negative sample
+  times and cancellation inside the merge step (no failing input known); `RateLimiter` sleeping up to
+  5 s (cancellation is delayed, not lost); `UrlResolver` was already tested but unused, it is now
+  used.

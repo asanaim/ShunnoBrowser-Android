@@ -48,10 +48,48 @@ object Hosts {
         return scheme.lowercase()
     }
 
+    /**
+     * An absolute http or https URL with a host and no whitespace or control character. A URL from a
+     * page that contains a line break could otherwise carry a second URL past host checks that look
+     * only at the first host (`https://public/a\nhttp://192.168.1.1/x`).
+     */
     fun isHttpUrl(url: String): Boolean {
         val s = schemeOf(url)
-        return (s == "http" || s == "https") && hostOf(url) != null
+        return (s == "http" || s == "https") && !url.any { it.code <= 0x20 || it.code == 0x7f } && hostOf(url) != null
     }
+
+    /**
+     * May a download, probe or playlist fetch connect to [url]? Yes for a public host, when its name
+     * is public and every address it resolves to is public (a public name pointing at the local
+     * network is refused), and for [allowedLocalHost], the one local host the fetch started on (a
+     * link the user opened, or a page on that host fetching its own file). Checked on every
+     * redirect hop, so a public address cannot redirect into the local network. [resolve] returns
+     * the addresses of a name, or an empty list when it cannot be resolved (the connection then
+     * fails on its own).
+     */
+    fun mayConnect(url: String, allowedLocalHost: String?, resolve: (String) -> List<InetAddress> = ::resolveAll): Boolean {
+        if (!isHttpUrl(url)) return false
+        val host = hostOf(url) ?: return false
+        if (allowedLocalHost != null && host == allowedLocalHost) return true
+        if (!isPublicHost(host)) return false
+        if (isIpLiteral(host)) return true
+        return resolve(host).all { a ->
+            when (a) {
+                is Inet4Address -> isPublicV4(a.address)
+                is Inet6Address -> isPublicV6(a.address)
+                else -> false
+            }
+        }
+    }
+
+    fun resolveAll(host: String): List<InetAddress> = try {
+        InetAddress.getAllByName(host).toList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** The host a fetch may stay on although it is not public: the start URL's own host, if local. */
+    fun localStartHost(url: String): String? = hostOf(url)?.takeIf { !isPublicHost(it) }
 
     private val twoLevelSuffixes = setOf(
         "co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "gob", "nic", "mil",

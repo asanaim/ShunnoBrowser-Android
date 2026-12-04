@@ -3,29 +3,26 @@ package io.github.asanaim.shunno.host
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import io.github.asanaim.shunno.core.Bangs
 import io.github.asanaim.shunno.core.Hosts
+import io.github.asanaim.shunno.core.UrlResolver
 import io.github.asanaim.shunno.core.UrlSanitizer
 import java.net.URISyntaxException
 import java.net.URLEncoder
 import java.util.Locale
 
 object Support {
-    /** Windows `sanitize_url`: New Tab, typed addresses, searches, then tracking removal and AMP. */
+    /**
+     * Windows `sanitize_url`: New Tab, bangs, typed addresses, searches, then tracking removal and AMP.
+     * Addresses are resolved by [UrlResolver] (tested and fuzzed): only http and https are produced,
+     * `localhost` and IP addresses open over http, anything else that is not a domain is a search.
+     */
     fun sanitizeUrl(raw: String, g: GlobalSettings): String {
         val t = raw.trim()
         if (t.isEmpty() || t.equals(Store.NEWTAB, true) || t.equals("about:newtab", true)) return Store.NEWTAB
-        val scheme = Hosts.schemeOf(t)
-        val normalized = when {
-            scheme == "http" || scheme == "https" -> if (Hosts.hostOf(t) != null) t else search(t, g)
-            scheme != null && !looksLikeHostPort(t) -> search(t, g) // javascript:, file:, intent: typed in the field
-            t.contains('.') && !t.contains(' ') -> "https://$t"
-            t.startsWith("localhost") && !t.contains(' ') -> "http://$t"
-            else -> search(t, g)
-        }
+        val normalized = Bangs.url(t) ?: UrlResolver.resolve(t) { search(it, g) } ?: return Store.NEWTAB
         return if (g.stripTrackingParams) UrlSanitizer.sanitize(normalized) else normalized
     }
-
-    private fun looksLikeHostPort(t: String) = Regex("^[a-z0-9.-]+:\\d{1,5}(/.*)?$", RegexOption.IGNORE_CASE).matches(t)
 
     fun search(q: String, g: GlobalSettings): String {
         val enc = URLEncoder.encode(q.trim(), "UTF-8")

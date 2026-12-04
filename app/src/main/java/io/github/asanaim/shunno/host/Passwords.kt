@@ -31,6 +31,8 @@ class Passwords(context: Context) {
     @Volatile var status = ""
     @Volatile var csvPending = false
     @Volatile private var unlockedUntil = 0L
+    /** The vault exists but could not be read: never overwrite it with an empty list. */
+    private var loadFailed = false
 
     init {
         load()
@@ -158,7 +160,10 @@ class Passwords(context: Context) {
     }
 
     private fun load() {
+        loadFailed = false
         if (!file.baseFile.exists()) return
+        creds.clear()
+        never.clear()
         try {
             val data = file.readFully()
             val c = Cipher.getInstance("AES/GCM/NoPadding")
@@ -169,11 +174,40 @@ class Passwords(context: Context) {
             o.optJSONArray("never")?.let { n -> for (i in 0 until n.length()) never.add(n.getString(i)) }
             nextId = (creds.maxOfOrNull { it.id } ?: 0) + 1
         } catch (e: Exception) {
+            creds.clear()
+            never.clear()
+            loadFailed = true
             status = "The password vault could not be opened on this device."
         }
     }
 
+    /**
+     * Before writing: a vault that failed to open (for example a passing key store error at start)
+     * is read again. If it still cannot be read it is moved aside as vault-unreadable-<time>.bin, never
+     * overwritten, and the new vault starts with what is being saved now.
+     */
+    private fun prepareWrite(): Boolean {
+        if (!loadFailed) return true
+        val pending = creds.toList() to never.toSet()
+        load()
+        if (!loadFailed) {
+            // The old vault opened after all: keep its entries and add the new ones.
+            pending.first.filter { p -> creds.none { it.origin == p.origin && it.username == p.username } }.forEach { creds.add(Cred(nextId++, it.origin, it.username, it.password)) }
+            never.addAll(pending.second)
+            return true
+        }
+        val aside = File(file.baseFile.parentFile, "vault-unreadable-${System.currentTimeMillis()}.bin")
+        if (!file.baseFile.renameTo(aside)) return false
+        creds.clear()
+        creds.addAll(pending.first)
+        never.addAll(pending.second)
+        loadFailed = false
+        status = "The old password vault could not be opened; it was kept as ${aside.name} and a new vault was started."
+        return true
+    }
+
     private fun save() {
+        if (!prepareWrite()) return
         val o = JSONObject()
             .put("creds", JSONArray().apply { creds.forEach { put(JSONObject().put("id", it.id).put("origin", it.origin).put("u", it.username).put("p", it.password)) } })
             .put("never", JSONArray(never.toList()))
@@ -197,7 +231,10 @@ class Passwords(context: Context) {
             val s = Hosts.schemeOf(url.trim()) ?: return null
             if (s != "http" && s != "https") return null
             val host = Hosts.hostOf(url.trim()) ?: return null
-            return "$s://$host"
+            // A non default port is part of the origin (localhost:3000 and localhost:8080 are different apps).
+            val port = runCatching { java.net.URI(url.trim()).port }.getOrDefault(-1)
+            val h = if (host.contains(':')) "[$host]" else host
+            return if (port == -1 || (s == "https" && port == 443) || (s == "http" && port == 80)) "$s://$h" else "$s://$h:$port"
         }
 
         fun sameSite(a: String, b: String) = a.replaceFirst("://www.", "://") == b.replaceFirst("://www.", "://")

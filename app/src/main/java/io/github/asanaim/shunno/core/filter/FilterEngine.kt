@@ -28,6 +28,9 @@ class FilterEngine private constructor(
     private val exScanRules: Array<NetworkRule>,
     private val cosmetic: Map<String, Array<String>>,
     private val genericCosmetic: Map<String, Array<String>>,
+    private val cosmeticExceptions: Map<String, Array<String>>,
+    private val scriptlets: Map<String, Array<String>>,
+    private val scriptletExceptions: Map<String, Array<String>>,
     val ruleCount: Int,
 ) {
 
@@ -135,11 +138,36 @@ class FilterEngine private constructor(
         }
         for (c in classes) if (out.size < limit) take("c:$c")
         for (i in ids) if (out.size < limit) take("i:$i")
+        if (out.isNotEmpty() && cosmeticExceptions.isNotEmpty()) {
+            cosmeticExceptions[""]?.forEach { out.remove(it) }
+            Hosts.forEachSuffix(pageHost) { suffix ->
+                cosmeticExceptions[suffix]?.forEach { out.remove(it) }
+                false
+            }
+        }
         if (out.isEmpty()) return ""
         return out.joinToString("\n") { "$it{display:none!important}" }
     }
 
-    class Builder {
+    /**
+     * Scriptlet calls (see [Scriptlets.parseCall]) for a page host and its parent domains, minus the
+     * exceptions of the same hosts (an empty exception removes all).
+     */
+    fun scriptletCalls(pageHost: String): List<String> {
+        if (scriptlets.isEmpty()) return emptyList()
+        val calls = LinkedHashSet<String>()
+        val except = HashSet<String>()
+        Hosts.forEachSuffix(pageHost) { suffix ->
+            scriptlets[suffix]?.let { calls.addAll(it) }
+            scriptletExceptions[suffix]?.let { except.addAll(it) }
+            false
+        }
+        if ("" in except) return emptyList()
+        calls.removeAll(except)
+        return calls.toList()
+    }
+
+    class Builder(val scriptletLibrary: Scriptlets.Library? = null) {
         private val blocked = HashSet<Long>()
         private val important = HashSet<Long>()
         private val allowed = HashSet<Long>()
@@ -182,6 +210,24 @@ class FilterEngine private constructor(
             cosmetic.getOrPut(host) { LinkedHashSet() }.add(selector)
         }
 
+        private val cosmeticEx = HashMap<String, LinkedHashSet<String>>()
+        private val scripts = HashMap<String, LinkedHashSet<String>>()
+        private val scriptEx = HashMap<String, LinkedHashSet<String>>()
+
+        fun addCosmeticException(host: String, selector: String) {
+            count++
+            cosmeticEx.getOrPut(host) { LinkedHashSet() }.add(selector)
+        }
+
+        fun addScriptlet(host: String, call: String) {
+            count++
+            scripts.getOrPut(host) { LinkedHashSet() }.add(call)
+        }
+
+        fun addScriptletException(host: String, call: String) {
+            scriptEx.getOrPut(host) { LinkedHashSet() }.add(call)
+        }
+
         fun addGenericCosmetic(key: String, selector: String) {
             count++
             generic.getOrPut(key) { LinkedHashSet() }.add(selector)
@@ -199,6 +245,9 @@ class FilterEngine private constructor(
             exScanRules.toTypedArray(),
             cosmetic.mapValues { it.value.toTypedArray() },
             generic.mapValues { it.value.toTypedArray() },
+            cosmeticEx.mapValues { it.value.toTypedArray() },
+            scripts.mapValues { it.value.toTypedArray() },
+            scriptEx.mapValues { it.value.toTypedArray() },
             count,
         )
     }
@@ -222,6 +271,9 @@ class FilterEngine private constructor(
             writeRules(d, exScanRules)
             writeSelectorMap(d, cosmetic)
             writeSelectorMap(d, genericCosmetic)
+            writeSelectorMap(d, cosmeticExceptions)
+            writeSelectorMap(d, scriptlets)
+            writeSelectorMap(d, scriptletExceptions)
             d.writeInt(ruleCount)
         }
         val body = bodyBuf.toByteArray()
@@ -238,7 +290,7 @@ class FilterEngine private constructor(
 
     companion object {
         private const val MAGIC = 0x53484e46 // "SHNF"
-        private const val FORMAT = 2
+        private const val FORMAT = 3
         private const val MAX_CACHE_BYTES = 64 * 1024 * 1024
 
         val EMPTY: FilterEngine = Builder().build()
@@ -282,8 +334,11 @@ class FilterEngine private constructor(
             val exScan = readRules(d)
             val cosmetic = readSelectorMap(d)
             val generic = readSelectorMap(d)
+            val cosmeticEx = readSelectorMap(d)
+            val scripts = readSelectorMap(d)
+            val scriptEx = readSelectorMap(d)
             val count = d.readInt()
-            return FilterEngine(blocked, important, allowed, hostRules, tokenRules, scan, exHost, exToken, exScan, cosmetic, generic, count)
+            return FilterEngine(blocked, important, allowed, hostRules, tokenRules, scan, exHost, exToken, exScan, cosmetic, generic, cosmeticEx, scripts, scriptEx, count)
         }
 
         private fun writeSelectorMap(d: DataOutputStream, m: Map<String, Array<String>>) {

@@ -93,6 +93,10 @@ class PageTab(val id: Long, var url: String, var title: String, val incognito: B
     var webView: WebView? = null
     var savedState: Bundle? = null
     var scripts = ArrayList<ScriptHandler>()
+    /** Scriptlet scripts by origin ([NoScript] when the site has none), for the engine [scriptletGen] in [scriptletView]. */
+    val scriptletHandlers = HashMap<String, ScriptHandler>()
+    var scriptletGen = -1
+    var scriptletView: WebView? = null
     /** URL of a Shunno page shown instead of [url] (HTTPS warning, offline, certificate). */
     var internalFor: String? = null
     /** The internal page is the offline page (retried when the network returns). */
@@ -171,7 +175,10 @@ class PageClient(private val h: MainActivity, private val tab: PageTab) : WebVie
                     false
                 }
             }
-            "about", "data", "blob", "javascript" -> false
+            // A page may not open a data: address as a whole page (phishing pages built in the
+            // address itself); Chromium blocks these too. In frames they stay allowed.
+            "data" -> request.isForMainFrame
+            "about", "blob", "javascript" -> false
             else -> {
                 Support.openExternal(h, url, request.hasGesture())?.let { view.loadUrl(it) }
                 true
@@ -205,7 +212,7 @@ class PageClient(private val h: MainActivity, private val tab: PageTab) : WebVie
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         guard("renderer") {
-            Diag.log("renderer", "${Hosts.hostOf(tab.url)}: ${if (detail.didCrash()) "crashed" else "killed by the system (memory)"}")
+            Diag.log("renderer", "${Hosts.hostOf(tab.url)}: ${if (detail.didCrash()) "crashed" else "killed by the system (memory)"}", tab.incognito)
             h.onRenderGone(tab)
         }
         return true
@@ -236,7 +243,7 @@ class PageChrome(private val h: MainActivity, private val tab: PageTab) : WebChr
 
     /** Pop ups open as tabs; without a tap they are blocked when Block Pop-Ups is on. */
     override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-        Diag.log("popup", "from ${Hosts.hostOf(tab.url)} gesture=$isUserGesture")
+        Diag.log("popup", "from ${Hosts.hostOf(tab.url)} gesture=$isUserGesture", tab.incognito)
         if (!isUserGesture && h.app.store.global.blockPopups) {
             guard("popup") { h.onAdBlocked(tab) }
             return false
@@ -251,7 +258,7 @@ class PageChrome(private val h: MainActivity, private val tab: PageTab) : WebChr
 
     /** window.close(): closes the tab, but a page never closes the browser (unlike the last tab on Windows). */
     override fun onCloseWindow(window: WebView) = guard("closeWindow") {
-        Diag.log("popup", "window.close() from ${Hosts.hostOf(tab.url)}")
+        Diag.log("popup", "window.close() from ${Hosts.hostOf(tab.url)}", tab.incognito)
         h.closeTabFromPage(tab.id)
     }
 
@@ -282,4 +289,9 @@ class PageChrome(private val h: MainActivity, private val tab: PageTab) : WebChr
         Diag.error("geolocation", e)
         callback.invoke(origin, false, false)
     }
+}
+
+/** Placeholder for an origin checked and found without scriptlets. */
+object NoScript : ScriptHandler {
+    override fun remove() = Unit
 }

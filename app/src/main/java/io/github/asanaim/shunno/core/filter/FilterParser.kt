@@ -12,6 +12,8 @@ object FilterParser {
         "frame", "ping", "media", "font", "other", "websocket", "webrtc", "beacon", "all",
     )
 
+    private val narrowTypes = setOf("ping", "beacon", "websocket", "webrtc", "font", "media", "object", "other")
+
     private val proceduralMarkers = listOf(
         ":has-text(", ":-abp-", ":style(", ":remove(", ":matches-css", ":xpath(", ":upward(",
         ":min-text-length(", ":watch-attr(", ":matches-path(", ":matches-attr(", ":others(",
@@ -63,9 +65,23 @@ object FilterParser {
     private fun parseCosmetic(line: String, idx: Int, into: FilterEngine.Builder): Boolean {
         val domainsPart = line.substring(0, idx)
         val rest = line.substring(idx)
-        if (!rest.startsWith("##") || rest.startsWith("##+js") || rest.startsWith("##^")) return false
-        val selector = rest.substring(2).trim()
+        val exception = rest.startsWith("#@#")
+        if (!rest.startsWith("##") && !exception) return false
+        val selector = rest.substring(if (exception) 3 else 2).trim()
+        if (selector.startsWith("+js(")) return parseScriptlet(domainsPart, selector, exception, into)
+        if (selector.startsWith("^")) return false
         if (!isSafeSelector(selector)) return false
+        if (exception) {
+            // site#@#selector (or #@#selector everywhere): unhides what a hiding rule would hide.
+            if (domainsPart.isEmpty()) {
+                into.addCosmeticException("", selector)
+                return true
+            }
+            val hosts = domainsPart.lowercase().split(',').map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("~") && hostOnly.matches(it) }
+            if (hosts.isEmpty()) return false
+            hosts.forEach { into.addCosmeticException(it, selector) }
+            return true
+        }
         if (domainsPart.isEmpty()) {
             // Generic hiding is indexed by the leading class or id, so a page only receives the
             // selectors for names it actually uses (the page reports its classes and ids).
@@ -80,6 +96,27 @@ object FilterParser {
         val usable = positive.filter { !it.contains('*') && hostOnly.matches(it) }
         if (usable.isEmpty()) return false
         usable.forEach { into.addCosmetic(it, selector) }
+        return true
+    }
+
+    /** `site##+js(...)`, `~site` exclusions and `site#@#+js(...)` exceptions. Generic rules are skipped. */
+    private fun parseScriptlet(domainsPart: String, selector: String, exception: Boolean, into: FilterEngine.Builder): Boolean {
+        val lib = into.scriptletLibrary ?: return false
+        if (domainsPart.isEmpty()) return false
+        val domains = domainsPart.lowercase().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (domains.any { it.contains('*') || !hostOnly.matches(it.removePrefix("~")) }) return false
+        val positive = domains.filter { !it.startsWith("~") }
+        val negative = domains.filter { it.startsWith("~") }.map { it.substring(1) }
+        if (exception) {
+            val call = if (Scriptlets.isEmptyCall(selector)) "" else Scriptlets.parseCall(selector, lib) ?: return false
+            if (positive.isEmpty()) return false
+            positive.forEach { into.addScriptletException(it, call) }
+            return true
+        }
+        val call = Scriptlets.parseCall(selector, lib) ?: return false
+        if (positive.isEmpty()) return false
+        positive.forEach { into.addScriptlet(it, call) }
+        negative.forEach { into.addScriptletException(it, call) }
         return true
     }
 
@@ -111,6 +148,9 @@ object FilterParser {
         val include = ArrayList<String>()
         val exclude = ArrayList<String>()
         var important = false
+        var types = 0
+        var negatedTypes = 0
+        var unenforceable = 0
         val dollar = findOptionsSeparator(line)
         if (dollar >= 0) {
             val options = line.substring(dollar + 1).split(',')
@@ -129,12 +169,26 @@ object FilterParser {
                             if (d.startsWith("~")) exclude.add(d.substring(1)) else include.add(d)
                         }
                     }
-                    o.removePrefix("~") in typeOptions -> Unit
+                    o.removePrefix("~") in typeOptions -> {
+                        // The request type is not known here (WebView gives none), so a type option
+                        // cannot be enforced exactly. See the decision after this loop.
+                        if (o.startsWith("~")) negatedTypes++ else {
+                            types++
+                            if (o in narrowTypes) unenforceable++
+                        }
+                    }
                     else -> return false
                 }
             }
         }
         if (line.isEmpty() || line == "*" || line == "|" || line == "||") return false
+        // Type options: an exception limited to some types would allow every type, so it is skipped.
+        // A block rule limited only to types that are rare and not ads (ping, beacon, websocket,
+        // webrtc, font, media, object, other) would block every type of that address, so it is
+        // skipped too. Other typed block rules (script, image, frame, xhr, css) apply to all types,
+        // which over-blocks only resources of an address the list already treats as an ad server.
+        if (exception && (types > 0 || negatedTypes > 0)) return false
+        if (!exception && types > 0 && types == unenforceable) return false
         val rule = toRule(line, thirdParty, include, exclude, important)
         // Host anchored rules: ||host^ or ||host/path.
         if (line.startsWith("||")) {

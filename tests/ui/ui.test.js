@@ -44,6 +44,39 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   check('Settings and more opens the Controls drawer', sent.includes('DRAWER_OPEN:controls'), JSON.stringify(sent));
   check('Windows folder path is replaced in UI text', await page.evaluate(() => !document.body.innerText.includes('LOCALAPPDATA')));
   await page.screenshot({ path: path.join(out, 'phone-light-controls.png') });
+  const menu = await page.evaluate(() => {
+    const txt = [...document.querySelectorAll('#panel-controls .menu-row .pill-btn')].filter(b => b.offsetParent !== null).map(b => b.textContent.trim());
+    const keys = document.getElementById('menu-keys');
+    return { txt, keysShown: keys && getComputedStyle(keys).display !== 'none', ext: !!document.querySelector('#panel-controls .menu-row [onclick*="toggleDrawer(\'extensions\'"]'),
+      pcText: /this PC|Windows Hello|Ctrl\+Alt\+N|Win\+Shift/.test(document.body.innerText) };
+  });
+  check('menu keeps touch actions as buttons (Find, Reader, Save, PDF, Full, Sleep)', ['Find', 'Reader', 'Save', 'PDF', 'Full', 'Sleep'].every(w => menu.txt.some(t => t.includes(w))), JSON.stringify(menu.txt));
+  check('menu has no Extensions button on Android', !menu.ext);
+  check('Reset Settings is in the menu', menu.txt.some(t => t.includes('Reset')), JSON.stringify(menu.txt));
+  check('shortcut list hidden without a hardware keyboard', !menu.keysShown);
+  check('no Windows only text in the menu', !menu.pcText);
+  const btnsFit = await page.evaluate(() => [...document.querySelectorAll('#panel-controls .menu-row .pill-btn')].filter(b => b.offsetParent !== null).every(b => b.getBoundingClientRect().right <= document.getElementById('floating-sheet').getBoundingClientRect().right + 1));
+  check('menu buttons stay inside the menu on a phone', btnsFit);
+  await page.evaluate(() => window.__androidKeyboard(true));
+  sent.length = 0;
+  const kb = await page.evaluate(() => { const k = document.getElementById('menu-keys'); return { shown: getComputedStyle(k).display !== 'none', ctrlSlash: /Ctrl\+\//.test(k.textContent), save: /Ctrl\+S/.test(k.textContent) }; });
+  check('with a hardware keyboard the shortcut list shows (Android keys, Ctrl+/)', kb.shown && kb.ctrlSlash && kb.save, JSON.stringify(kb));
+  await page.evaluate(() => window.__androidKeyboard(false));
+  await page.evaluate(() => { const r = [...document.querySelectorAll('#panel-controls .menu-row .pill-btn')].find(b => b.textContent.includes('Reader')); r.click(); });
+  check('Reader button sends READER_MODE', sent.includes('READER_MODE'), JSON.stringify(sent));
+  await page.evaluate(() => { if (activeDrawer) closeDrawer(); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { const s = makeState(); s.tabs[0].url = s.active_url = 'https://github.com/asanaim/ShunnoBrowser-Android/blob/main/app/src/main/java/io/github/asanaim/shunno/host/MainActivity.kt'; window.renderChromeState(s); });
+  await page.waitForTimeout(200);
+  const field = await page.evaluate(() => {
+    const i = document.getElementById('url-input'), c = i.closest('.firefox-capsule'), b = document.getElementById('btn-bookmark');
+    const ri = i.getBoundingClientRect(), rc = c.getBoundingClientRect(), rb = b && b.offsetParent ? b.getBoundingClientRect() : null;
+    return { inputRight: Math.round(ri.right), capRight: Math.round(rc.right), bmLeft: rb ? Math.round(rb.left) : null, clip: getComputedStyle(c).overflow, ellipsis: getComputedStyle(i).textOverflow, long: i.value.length > 40 };
+  });
+  check('long address stays inside the field (clipped, ellipsis), not under the Bookmark button', field.long && field.inputRight <= field.capRight && field.clip === 'hidden' && field.ellipsis === 'ellipsis' && (field.bmLeft === null || field.capRight <= field.bmLeft), JSON.stringify(field));
+  await page.screenshot({ path: path.join(out, 'phone-long-address.png') });
+  await page.evaluate(() => { if (activeDrawer !== 'controls') toggleDrawer('controls', document.getElementById('btn-controls')); });
+  await page.waitForTimeout(400);
   // Address bar at the bottom (Android setting).
   sent.length = 0;
   const lay = await page.evaluate(() => {
@@ -86,8 +119,9 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
     const card = document.getElementById('ask-card'), b = document.getElementById('btn-bookmark');
     if (!card || !b || b.offsetParent === null) return { skipped: true };
     const r = card.getBoundingClientRect(), br = b.getBoundingClientRect();
-    return { gap: Math.round(br.top - r.bottom), top: Math.round(r.top) };
+    return { gap: Math.round(br.top - r.bottom), top: Math.round(r.top), anchoredBottom: card.style.bottom !== '' && card.style.top === 'auto' };
   });
+  check('bottom mode: bookmark popup is anchored by its bottom edge (grows upward)', bm.skipped || bm.anchoredBottom, JSON.stringify(bm));
   check('bottom mode: bookmark popup opens above its button', bm.skipped || (bm.gap >= 4 && bm.gap <= 16 && bm.top >= 0), JSON.stringify(bm));
   await page.screenshot({ path: path.join(out, 'phone-bottom-bookmark.png') });
   await page.evaluate(() => { try { askClose(false); } catch (e) {} });

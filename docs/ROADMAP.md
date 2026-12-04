@@ -13,6 +13,7 @@ match the code, and the stage's device checks are recorded.
 - [x] YouTube downloads (TubeMate style), background play service, link menu, tablet and Chromebook layout checks.
 - [x] Second device round: PiP, mobile site toggle, tap to download, Vimeo, parallel HLS, renderer crash loop, diagnostics.
 - [x] 339 KB release APK; 55 JVM tests; 49 UI checks.
+- [x] 1.1.0: Windows v2.48.0 interface; 431 KB release APK; 84 JVM tests; 71 UI checks.
 - [ ] Device checklist (`docs/TESTING.md`) on an Android 10 to 12 device and an Android 14+ device.
 
 ## Stage B: gaps Android allows closing

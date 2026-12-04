@@ -53,6 +53,10 @@ class MediaService : Service() {
             }
         }
         refresh()
+        // Playback ended between startForegroundService and this start (stop() could not stop a
+        // service that did not exist yet): foreground was entered above, as Android requires, so
+        // the service can now end instead of leaving a notification without an owner.
+        if (owner == null) stopSelfNow()
         return START_NOT_STICKY
     }
 
@@ -81,7 +85,7 @@ class MediaService : Service() {
             PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_download)
+            .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
             .setContentText(site)
             .setContentIntent(open)

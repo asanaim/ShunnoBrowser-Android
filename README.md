@@ -12,8 +12,9 @@ Signing certificate SHA-256: `c13d498b13ba052bb6beea9c628dc8ec370afdd1636a994060
 Releases published from version tags (see `docs/DEPLOYMENT.md`) carry the same file as
 `releases/latest/download/ShunnoBrowser.apk`; the in-app updater reads those releases.
 
-Status: **1.0.3, preview quality.** Lint, JVM tests and UI integration checks pass; device testing
-by the owner is in progress (see [Known limitations](#known-limitations)).
+Status: **1.1.0, preview quality.** Lint, JVM tests and UI integration checks pass. The owner
+tests each release on a phone and in BlueStacks; what has not been checked on a device is listed
+in [Known limitations](#known-limitations).
 
 ## How it is built
 
@@ -32,7 +33,7 @@ Running `scripts/sync-windows-ui.py /path/to/ShunnoBrowser` copies a newer Windo
 
 ## Features
 
-Every Windows v2.38.0 feature is listed with its Android status in
+Every Windows v2.48.0 feature is listed with its Android status in
 [`docs/FEATURE_PARITY.md`](docs/FEATURE_PARITY.md). In short:
 
 - **Tabs:** Chrome style tab strip, pinning, groups, private tabs on an isolated profile, sleeping
@@ -115,9 +116,16 @@ Details and the manual device checklist: `docs/TESTING.md`.
 
 ## Known limitations
 
-- Not yet verified on a device: layout of the toolbar layer over pages, back gesture, private
-  profile deletion, Picture-in-Picture, the download service and the updater were checked by
-  compilation, lint, JVM tests and the UI tests in desktop Chromium only.
+- Not yet verified on a device (1.1.0): scriptlet rules, bangs, Reset Settings, the regrouped menu,
+  the keyboard shortcut list, the local network checks on downloads, and touches passing through
+  the full window toolbar view. They were checked by compilation, lint, JVM tests and the UI tests
+  in desktop Chromium only.
+- Private tabs need Android System WebView with profile support (from Google Play). Devices without
+  Google Play Services cannot update WebView, so private tabs are not offered there.
+- Downloads refuse addresses on the local network unless the download started there (a link the
+  user opened on that host, or a page on that host). A name that resolves to a local address counts
+  as local; a later change of the name's address (DNS rebinding) between check and connection is
+  not covered.
 - The ad blocker supports a documented subset of Adblock Plus syntax (5,143 of 139,479 rules in
   EasyList, EasyPrivacy and Peter Lowe's list are skipped).
 - Some Google sign in pages refuse WebView based browsers.

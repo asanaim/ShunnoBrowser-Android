@@ -24,9 +24,12 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Every start enters the foreground (Android requires it for each startForegroundService,
+        // also when a stopping instance is reused) and keeps exactly one tick running.
+        startForeground(DownloadNotifications.PROGRESS_ID, DownloadNotifications.progress(this, "Starting…", 0, true), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        idle = 0
         if (!started) {
             started = true
-            startForeground(DownloadNotifications.PROGRESS_ID, DownloadNotifications.progress(this, "Starting…", 0, true), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             handler.postDelayed(::tick, 1000)
         }
         return START_NOT_STICKY
@@ -36,6 +39,7 @@ class DownloadService : Service() {
         val d = (application as App).downloads
         if (!d.hasActive()) {
             if (++idle >= 2) {
+                started = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return

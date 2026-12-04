@@ -10,10 +10,14 @@ MainActivity (one per window; WindowActivity for extra windows)
  └─ fsBox         full screen video
 ```
 
-The toolbar view is laid out exactly as Windows `layout_webviews` does it: toolbar height (reported
-by the UI as `CHROME_H`) while browsing; the full window for the New Tab page, drawers, sheets,
-menus, the palette and Peek. Pages sit below the toolbar height. Full screen hides the toolbar
-(except on New Tab).
+The toolbar view (`ChromeWebView`) always covers the whole window and is never resized for
+popovers (resizing made the screen flicker). While no popover is open, touches, mouse and hover
+outside the bar band (height reported by the UI as `CHROME_H`, top or bottom) pass through to the
+page. Pages sit beside the bar band. Full screen hides the toolbar unless a panel is open. The
+Peek box draws above the toolbar by its elevation.
+
+Per navigation the host registers the site's scriptlet rules (`site##+js`) as an origin limited
+document start script (`installScriptlets`), as Windows does with its per navigation script.
 
 ## 2. Protocol (identical to Windows)
 

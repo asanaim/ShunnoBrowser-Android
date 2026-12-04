@@ -15,11 +15,21 @@ class UserScripts(filesDir: File) {
 
     private fun files() = dir.listFiles { f -> f.isFile && f.name.endsWith(".js") }.orEmpty().sortedBy { it.name }
 
+    /** Hash and match pattern per file, reused while the file's size and time are unchanged. */
+    private class Meta(val length: Long, val modified: Long, val sha: String, val match: String)
+    private val meta = HashMap<String, Meta>()
+
+    private fun metaOf(f: File): Meta = synchronized(meta) {
+        meta[f.name]?.takeIf { it.length == f.length() && it.modified == f.lastModified() }?.let { return it }
+        val bytes = f.readBytes()
+        Meta(f.length(), f.lastModified(), sha256(bytes), parseMatch(String(bytes))).also { meta[f.name] = it }
+    }
+
+    /** Runs on every toolbar render: files are read and hashed only when they change. */
     fun list(approved: List<String>): JSONArray = JSONArray().apply {
         files().forEach { f ->
-            val bytes = f.readBytes()
-            val sha = sha256(bytes)
-            put(JSONObject().put("file_name", f.name).put("sha256", sha).put("match_pattern", parseMatch(String(bytes))).put("approved", sha in approved))
+            val m = metaOf(f)
+            put(JSONObject().put("file_name", f.name).put("sha256", m.sha).put("match_pattern", m.match).put("approved", m.sha in approved))
         }
     }
 
@@ -30,22 +40,18 @@ class UserScripts(filesDir: File) {
         return true
     }
 
-    fun approvedScript(approved: List<String>): String {
-        val parts = files().mapNotNull { f ->
-            val bytes = f.readBytes()
-            if (sha256(bytes) !in approved) null else parseMatch(String(bytes)) to String(bytes)
-        }
-        if (parts.isEmpty()) return ""
-        val sb = StringBuilder(
-            "\n(function(){\n  if (window.top !== window) return;\n  const h = String(location.hostname || '').toLowerCase().replace(/\\.$/, '');\n" +
-                "  const m = (list) => list.some(p => p === '*' || (h && (h === p || h.endsWith('.' + p))));\n",
-        )
-        for ((pat, code) in parts) {
-            val list = JSONArray(pat.split(',').map(::normalize))
-            sb.append("  if (m($list)) { try { (function(){\n$code\n})(); } catch (e) { console.error('Shunno UserScript:', e); } }\n")
-        }
-        sb.append("})();\n")
-        return sb.toString()
+    /**
+     * One document start script per approved user script. Each is registered on its own, so a syntax
+     * error in one script stops only that script, not Shunno's page script or the other scripts.
+     */
+    fun approvedScripts(approved: List<String>): List<String> = files().mapNotNull { f ->
+        val bytes = f.readBytes()
+        if (sha256(bytes) !in approved) return@mapNotNull null
+        val code = String(bytes)
+        val list = JSONArray(parseMatch(code).split(',').map(::normalize))
+        "(function(){\n  if (window.top !== window) return;\n  const h = String(location.hostname || '').toLowerCase().replace(/\\.$/, '');\n" +
+            "  const m = (list) => list.some(p => p === '*' || (h && (h === p || h.endsWith('.' + p))));\n" +
+            "  if (!m($list)) return;\n  try { (function(){\n$code\n})(); } catch (e) { console.error('Shunno UserScript:', e); }\n})();\n"
     }
 
     companion object {

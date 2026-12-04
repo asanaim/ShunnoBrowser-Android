@@ -1,4 +1,4 @@
-# Feature parity with Shunno Browser for Windows v2.38.0
+# Feature parity with Shunno Browser for Windows v2.48.0
 
 The Android edition runs the Windows interface (`ui_chrome.rs` CHROME_HTML) and page script
 (`content_guard.js`) unchanged; the Android host answers the same commands. **Same** means the
@@ -107,3 +107,20 @@ Windows behaviour is reproduced. **Adapted** means Android needs a different mec
 | Import from installed browsers | Not possible | Android apps cannot read other apps' data. Import accepts Shunno TXT and the HTML bookmark files Chrome, Edge and Firefox export |
 | Export bookmarks | Same | |
 | Auto update | Adapted | Latest GitHub release APK, installed only if signed with the same key; Android shows its install screen |
+
+## Windows v2.39.0 to v2.48.0 (Android 1.1.0)
+
+| Windows feature | Android |
+| --- | --- |
+| Regrouped menu (This page, Your data, Privacy, Windows, Appearance, Settings) | Same groups. Find, Reader, Save, Full screen and Sleep stay as buttons (no keyboard on a phone); Extensions removed; "Windows" is "Tabs and windows". |
+| Keyboard shortcut list in the menu | Shown only with a hardware keyboard, Android keys; Ctrl+/ opens it (as Chrome for Android). |
+| Ctrl+S, Ctrl+Shift+S, Ctrl+H, Ctrl+Shift+O, Ctrl+Shift+A | Yes, plus Ctrl+P (PDF). |
+| Reset Settings | Yes, same scope (keeps bookmarks, history, passwords, cookies, downloads, home shortcuts, approved scripts, My Filters). Also resets the address bar position. |
+| Bangs (`!yt cats`) | Yes, 24 of 25 (`!b` Bing left out). |
+| Scriptlet rules (`##+js`) | Yes, the same 17 implementations; registered per origin before navigation. Generic `##+js` and `trusted-*` skipped. |
+| Fanboy's Annoyance List includes Cookie and Social lists | Yes; filter lists checked every 4 days for new installs. |
+| Bookmark popover always hangs from the toolbar | Yes (above the button in bottom mode). |
+| YouTube recovery (client variants, anti blocker timer) | Yes, it is part of the shared page script. |
+| Page script hardening (own serializer, Proxy hooks, top frame only) | Yes, shared page script. |
+| HLS segment cap 256 MB | Yes; every playlist, key and segment address and each redirect is checked against the local network. |
+| Arc import, EXE icon, Little Shunno global hotkey | Not applicable. |

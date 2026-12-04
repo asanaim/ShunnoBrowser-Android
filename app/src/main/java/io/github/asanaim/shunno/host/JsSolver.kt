@@ -36,6 +36,8 @@ class JsSolver(private val context: Context) : ChallengeSolver {
     private var view: WebView? = null
     private var ready: CompletableFuture<Boolean>? = null
     @Volatile private var playerId: Pair<Long, String>? = null
+    /** Calls waiting for an answer; failed at once when the solver's renderer dies (not after 60 s). */
+    private val inflight = HashSet<CompletableFuture<String?>>()
 
     /** Background thread only. Returns (n solutions, sig solutions). */
     override fun solve(playerJs: String, n: List<String>, sig: List<String>): Pair<Map<String, String>, Map<String, String>> {
@@ -43,11 +45,21 @@ class JsSolver(private val context: Context) : ChallengeSolver {
         check(Looper.myLooper() != Looper.getMainLooper()) { "solve() blocks; call it off the main thread" }
         ensureLoaded().get(20, TimeUnit.SECONDS)
         val result = CompletableFuture<String?>()
-        val script = "JSON.stringify(jsc(" + YouTube.solverInput(playerJs, n, sig) + "))"
-        main.post { view?.evaluateJavascript(script) { r -> result.complete(r) } ?: result.complete(null) }
-        val raw = result.get(60, TimeUnit.SECONDS) ?: throw IOException("Solver unavailable")
-        if (raw == "null") throw IOException("Solver returned nothing")
-        return YouTube.solverOutput(JSONArray("[$raw]").getString(0), n, sig)
+        // A thrown error comes back as its text instead of a bare null.
+        val script = "(function(){try{return JSON.stringify(jsc(" + YouTube.solverInput(playerJs, n, sig) + "));}catch(e){return '!'+String(e&&e.message||e);}})()"
+        synchronized(inflight) { inflight.add(result) }
+        try {
+            main.post { view?.evaluateJavascript(script) { r -> result.complete(r) } ?: result.complete(null) }
+            val raw = result.get(60, TimeUnit.SECONDS) ?: throw IOException("Solver unavailable")
+            if (raw == "null") throw IOException("Solver returned nothing")
+            val text = JSONArray("[$raw]").getString(0)
+            if (text.startsWith("!")) throw IOException("Solver error: ${text.drop(1).take(200)}")
+            return YouTube.solverOutput(text, n, sig)
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw IOException(e.cause?.message ?: "Solver failed")
+        } finally {
+            synchronized(inflight) { inflight.remove(result) }
+        }
     }
 
     private fun ensureLoaded(): CompletableFuture<Boolean> = synchronized(this) {
@@ -73,6 +85,7 @@ class JsSolver(private val context: Context) : ChallengeSolver {
                         }
                         runCatching { view.destroy() }
                         if (!f.isDone) f.completeExceptionally(IOException("Solver page stopped"))
+                        synchronized(inflight) { inflight.forEach { it.completeExceptionally(IOException("Solver page stopped")) } }
                         return true
                     }
 

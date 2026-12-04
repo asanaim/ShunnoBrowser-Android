@@ -23,4 +23,12 @@ object FilterCatalog {
     const val MAX_USER_BYTES: Int = 1024 * 1024
 
     fun byId(id: String): ListInfo? = LISTS.firstOrNull { it.id == id }
+
+    /**
+     * The enabled list that already contains [id], or null. Fanboy's Annoyance List includes the
+     * EasyList Cookie List and Fanboy's Social Blocking List (easylist.to), so with it on those two
+     * are neither downloaded nor compiled (Windows v2.45.0).
+     */
+    fun includedIn(id: String, enabled: Collection<String>): String? =
+        if ((id == "cookies" || id == "social") && "annoyance" in enabled) "annoyance" else null
 }

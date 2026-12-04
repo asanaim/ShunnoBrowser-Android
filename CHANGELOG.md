@@ -1,5 +1,63 @@
 # Changelog
 
+## 1.1.0 (2026-12-04)
+
+Interface and page script synced from Shunno Browser for Windows v2.48.0 (was v2.38.0).
+
+### Added
+- Menu regrouped as on Windows: This page, Your data, Privacy, Tabs and windows, Appearance,
+  Settings. On a phone Find, Reader, Save, PDF, Full screen and Sleep stay as buttons.
+- Keyboard shortcuts as in Chrome: Ctrl+S save page, Ctrl+Shift+S sleep background tabs, Ctrl+H
+  history, Ctrl+Shift+O bookmarks, Ctrl+Shift+A search tabs, Ctrl+P PDF. The shortcut list shows
+  in the menu only when a hardware keyboard is attached; Ctrl+/ opens it.
+- Reset Settings (Settings group).
+- Bangs in the address field: `!yt cats`, `cats !w`, `!gh` (24 sites; the query goes only there).
+- Scriptlet filter rules (`site##+js(...)`) with the Windows implementations, `#@#+js` exceptions
+  and cosmetic exceptions (`site#@#.selector`).
+- Fanboy's Annoyance List counts as containing the Cookie and Social lists; new installs check
+  lists every 4 days.
+
+### Fixed
+- Address field: a long address ran past the field's end under the Bookmark button. The field
+  clips it and ends it with an ellipsis while not being edited.
+- Bottom mode: the bookmark popup grows upward (New Folder) instead of over the toolbar.
+
+### Security and privacy (review of an external audit; see docs/SECURITY.md)
+- Downloads, size probes and HLS fetches check every address and every redirect against the local
+  network, including what a name resolves to. A page reported address with a line break is not a
+  URL; a Streams row downloads exactly one address (no line splitting or `[1-100]` expansion).
+  After a redirect to another host only the page's origin is sent as Referer.
+- Private tabs: a Block answer is no longer saved to disk; "Open in Private Tab" without profile
+  support explains instead of opening a normal tab; closing the last tab when it is private wipes
+  private data at once; third party cookie setting applies to the private profile; private
+  downloads are not written to the download queue file and never use normal cookies; YouTube
+  answers and tokens of private tabs are kept apart; diagnostics record nothing from private tabs.
+- Password vault: a vault that fails to open is read again before saving and, if still unreadable,
+  kept aside instead of overwritten. Saved passwords are scoped by port (localhost:3000 and :8080
+  are different).
+- Ad blocking: exception rules limited to resource types are skipped (they allowed every type);
+  block rules limited only to ping, beacon, websocket, webrtc, font, media, object or other are
+  skipped.
+- A syntax error in one user script no longer stops Shunno's page script (each script is
+  registered on its own). User script hashes are cached instead of read on every toolbar update.
+- Top level `data:` navigations from pages are refused.
+
+### Fixed (from the same review)
+- Filter list settings are synchronized; list downloads run one at a time.
+- Site switches (JavaScript, images, desktop site) apply before a restored page loads.
+- Background play off stops the lock screen player; Auto PiP applies at once.
+- A panel opened with a shortcut in full screen is shown.
+- A window that never started no longer empties the saved tabs.
+- Camera and microphone together need both Android permissions.
+- The popup probe no longer fetches the popup address itself.
+- The YouTube solver fails at once when its renderer dies (was a 60 s wait).
+- HTTP 416 on the download size probe retries without a range; HLS retries can be cancelled.
+- YouTube answers are read with the size cap applied while reading.
+- Foreground service start races (download and media notifications); the media notification uses a
+  play icon.
+- Bookmark and password imports run off the UI thread; update checks run one at a time.
+- release.yml installs Android platform 37.2 and checks the tag before building.
+
 ## 1.0.9 (2026-11-28)
 
 ### Fixed

@@ -386,12 +386,15 @@
   }
   .engine-logo-btn {
     border: none; background: var(--surface-solid); color: var(--text);
-    width: 28px; height: 26px; border-radius: 8px;
+    width: 26px; height: 26px; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center;
     cursor: pointer; flex-shrink: 0; box-shadow: 0 1px 3px rgba(0,0,0,0.10);
     transition: transform 0.18s var(--ease-spring), background 0.2s ease;
   }
   .engine-logo-btn:hover { transform: scale(1.06); }
+  /* One line per search engine: the URL is cut with an ellipsis (full URL in the tooltip). */
+  .se-row { flex-wrap: nowrap; }
+  .se-txt { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .engine-menu {
     position: fixed; top: 82px; left: 50%; transform: translateX(-280px);
     background: var(--surface-solid); border: 1px solid var(--border);
@@ -529,8 +532,9 @@
   }
   /* Context menus (tab, group) are narrow and open from the item's left edge, like macOS menus. */
   .floating-sheet[data-panel="tabmenu"], .floating-sheet[data-panel="groupmenu"] { width: 250px; padding: 6px; }
-  /* The Downloads list is a compact popover (the other panels keep 400 px). */
-  .floating-sheet[data-panel="downloads"] { width: 300px; }
+  /* Menu, Library, Downloads and the bookmark popover (#ask-card) share one width (340 px). */
+  .floating-sheet[data-panel="downloads"], .floating-sheet[data-panel="controls"],
+  .floating-sheet[data-panel="bookmarks"] { width: 340px; }
   #group-swatches { gap: 6px; flex-wrap: nowrap; }
   #group-swatches .swatch { width: 18px; height: 18px; flex-shrink: 0; }
   .floating-sheet.closing { animation: popoverOut var(--dur-fast) var(--ease-in) both; pointer-events: none; }
@@ -700,6 +704,10 @@
   }
   .card:last-child { margin-bottom: 0; }
   .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 6px; flex-wrap: wrap; }
+  /* Controls menu: title and button(s) share one row; a long site name is cut with an ellipsis. */
+  #panel-controls .card-header { flex-wrap: nowrap; }
+  #panel-controls .card-header > .card-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #panel-controls .card-header > .pill-btn, #panel-controls .card-header > div { flex: 0 0 auto; }
   .card-title { font-size: 13px; font-weight: 700; }
   .grid-toggles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .toggle-tile {
@@ -721,6 +729,9 @@
   .pill-red { background: rgba(255,59,48,0.16); color: var(--red); }
 
   .input-row { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  #panel-controls .input-row { flex-wrap: nowrap; }
+  #panel-controls .input-row > .text-box { flex: 1 1 0; min-width: 0; }
+  #panel-controls .input-row > .pill-btn { flex: 0 0 auto; }
   .text-box {
     flex: 1; min-width: 110px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border);
     background: var(--input-bg); color: var(--text); font-size: 12.5px; outline: none; user-select: text;
@@ -877,6 +888,21 @@
   #ask-scrim.anchored #ask-card { position: absolute; transform-origin: var(--caret-x, 300px) 0; }
   #ask-scrim.anchored #ask-card::before { content: ""; position: absolute; top: -6px; left: var(--caret-left, 300px); width: 12px; height: 12px;
     background: var(--glass); border-left: 1px solid var(--border); border-top: 1px solid var(--border); transform: rotate(45deg); border-radius: 3px 0 0 0; }
+  .menu-sec { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin: 12px 2px 6px; }
+  .menu-row.c4 { grid-template-columns: repeat(4, 1fr); }
+  .menu-row.c2 { grid-template-columns: repeat(2, 1fr); }
+  .menu-keys { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 6px; }
+  .menu-keys summary { cursor: pointer; font-size: 11.5px; font-weight: 500; list-style: none; }
+  .menu-keys summary::-webkit-details-marker { display: none; }
+  .menu-keys .meta { line-height: 1.55; margin-top: 4px; }
+  /* Equal columns: every button the same width, labels centred, so the groups line up in a tidy grid. */
+  .menu-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .menu-row .pill-btn { min-height: 30px; padding: 5px 4px; text-align: center; line-height: 1.2; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  #ask-card.alert { width: 280px; text-align: center; padding: 20px 16px 16px; border-radius: 16px; }
+  #ask-card.alert h3 { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  #ask-card.alert p { font-size: 12.5px; margin-bottom: 0; }
+  #ask-card.alert .ask-btns { margin-top: 16px; gap: 8px; }
+  #ask-card.alert .ask-btns button { flex: 1 1 0; height: 30px; }
   #ask-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
   #ask-card p { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin-bottom: 10px; white-space: pre-wrap; }
   #ask-card label { display: block; font-size: 11.5px; color: var(--muted); margin: 8px 0 4px; }
@@ -1104,37 +1130,49 @@
             <div style="display:flex;gap:5px;align-items:center;">
               <span class="meta" id="version-badge" style="font-weight:700;">v1.5.0</span>
               <button class="pill-btn pill-soft" id="btn-update" style="display:none;"></button>
-              <button class="pill-btn pill-soft" onclick="send('ZOOM_OUT')" title="Zoom Out (Ctrl+-)">A−</button>
-              <button class="pill-btn pill-soft" onclick="send('ZOOM_RESET')" title="Reset Zoom (Ctrl+0)">100%</button>
-              <button class="pill-btn pill-soft" onclick="send('ZOOM_IN')" title="Zoom In (Ctrl++)">A+</button>
-              <button class="pill-btn pill-soft" onclick="send('TOGGLE_FULLSCREEN')" title="Full Screen (F11)">⛶</button>
               <button class="pill-btn pill-red" onclick="closeDrawer()">✕</button>
             </div>
           </div>
 
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('find')">🔍 Find</button>
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('bookmarks')">⭐ Library</button>
-            <button class="pill-btn pill-soft" id="btn-reader-toggle" onclick="send('READER_MODE');">📖 Reader</button>
-          <button class="pill-btn pill-soft" id="btn-split-toggle" onclick="send('TOGGLE_SPLIT_VIEW');" title="View 2 tabs side-by-side">◫ Split</button>
-          <button class="pill-btn pill-soft" onclick="closeDrawer(); send('CAPTURE_SCREENSHOT');" title="Save PNG screenshot of current page">📸 Capture</button>
-          <button class="pill-btn pill-soft" onclick="send('SLEEP_INACTIVE_TABS');" title="Hibernate idle background tabs to save RAM">💤 Sleep Tabs</button>
-          <button class="pill-btn pill-soft" onclick="closeDrawer(); openPalette();" title="Command Palette (Ctrl+K)">⌘ Palette</button>
-            <button class="pill-btn pill-soft" onclick="send('TRIGGER_PIP'); closeDrawer();">📺 PiP</button>
+          <div class="menu-sec">This page</div>
+          <div class="menu-row c4">
             <button class="pill-btn pill-blue" id="menu-speed-btn" onclick="cycleSpeed()" title="Video &amp; Audio Playback Speed">⏩ 1.0×</button>
-            <button class="pill-btn pill-soft" onclick="closeDrawer(); send('PRINT_TO_PDF');" title="Save current page as PDF">📄 PDF</button>
-            <button class="pill-btn pill-green" onclick="send('SAVE_OFFLINE_HTML'); closeDrawer();">💾 Save</button>
-            <button class="pill-btn pill-soft" onclick="closeDrawer(); send('LITTLE_OPEN');" title="Little Shunno: a small quick window (Ctrl+Alt+N from anywhere)">🪟 Little</button>
-            <button class="pill-btn pill-soft" onclick="send('SET_DEFAULT_BROWSER')" title="Make Shunno the browser for links from other apps">⭐ Set as Default</button>
+            <button class="pill-btn pill-soft" onclick="send('TRIGGER_PIP'); closeDrawer();" title="Picture in Picture">📺 PiP</button>
+            <button class="pill-btn pill-soft" id="btn-split-toggle" onclick="send('TOGGLE_SPLIT_VIEW');" title="View 2 tabs side-by-side">◫ Split</button>
+            <button class="pill-btn pill-soft" onclick="closeDrawer(); send('PRINT_TO_PDF');" title="Save current page as PDF (or Ctrl+P)">📄 PDF</button>
           </div>
 
-          <div style="display:flex;align-items:center;gap:10px;margin:2px 0 6px;">
-            <span style="font-size:11.5px;font-weight:500;white-space:nowrap;">🌓 Appearance</span>
-            <div class="segmented" id="theme-seg" style="flex:1;margin:0;">
-              <button data-mode="system" onclick="setThemeMode('system')">System</button>
-              <button data-mode="light" onclick="setThemeMode('light')">Light</button>
-              <button data-mode="dark" onclick="setThemeMode('dark')">Dark</button>
-            </div>
+          <div class="menu-sec">Your data</div>
+          <div class="menu-row">
+            <button class="pill-btn pill-soft" onclick="toggleDrawer('bookmarks')" title="Bookmarks and History (Ctrl+H)">⭐ Library</button>
+            <button class="pill-btn pill-soft" onclick="toggleDrawer('passwords', document.getElementById('btn-controls'))" title="Saved passwords">🔑 Passwords</button>
+            <button class="pill-btn pill-soft" onclick="toggleDrawer('extensions', document.getElementById('btn-controls'))" title="Add and manage browser extensions">🧩 Extensions</button>
+          </div>
+
+          <div class="menu-sec">Privacy</div>
+          <div class="menu-row c2">
+            <button class="pill-btn pill-soft" id="btn-update-filters" onclick="toggleDrawer('blocker', document.getElementById('btn-controls'))" title="Filter lists, My Filters and the element picker">🛡️ Blocker</button>
+            <button class="pill-btn pill-soft" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))" title="Camera, microphone, location and more, per site (site permissions)">🔐 Site Permissions</button>
+          </div>
+
+          <div class="menu-sec">Windows</div>
+          <div class="menu-row">
+            <button class="pill-btn pill-soft" onclick="send('NEW_WINDOW'); closeDrawer()" title="New Window (Ctrl+N)">🪟 New</button>
+            <button class="pill-btn pill-soft" onclick="closeDrawer(); send('LITTLE_OPEN');" title="Little Shunno: a small quick window (Ctrl+Alt+N from anywhere)">🪟 Little</button>
+            <button class="pill-btn pill-soft" onclick="closeDrawer(); openPalette();" title="Command Palette (Ctrl+K)">⌘ Palette</button>
+          </div>
+
+          <div class="menu-sec">Appearance</div>
+          <div class="segmented" id="theme-seg" style="margin:0 0 2px;">
+            <button data-mode="system" onclick="setThemeMode('system')">System</button>
+            <button data-mode="light" onclick="setThemeMode('light')">Light</button>
+            <button data-mode="dark" onclick="setThemeMode('dark')">Dark</button>
+          </div>
+
+          <div class="menu-sec">Settings</div>
+          <div class="menu-row c2" style="margin-bottom:6px;">
+            <button class="pill-btn pill-soft" onclick="send('SET_DEFAULT_BROWSER')" title="Make Shunno the browser for links from other apps">⭐ Set as Default</button>
+            <button class="pill-btn pill-soft" id="btn-reset-settings" onclick="askConfirm('Reset all settings?', 'Every setting returns to its default: switches, appearance, search engines, download options, site settings and zoom, and filter list choices. Bookmarks, history, passwords, cookies, downloads, extensions and home shortcuts are kept.', 'Reset').then(ok => { if (ok) send('RESET_SETTINGS'); })" title="Reset all settings to defaults">↺ Reset Settings</button>
           </div>
           <div class="grid-toggles" id="global-toggles-grid"></div>
           <div class="meta" id="menu-note" style="display:none;margin-top:4px;"></div>
@@ -1148,17 +1186,16 @@
               <option value="168">7 days</option>
             </select>
           </div>
+          <details id="menu-keys" class="menu-keys">
+            <summary>⌨ Keyboard shortcuts</summary>
+            <div class="meta">Full screen F11<br>Zoom Ctrl + / − / 0<br>Find Ctrl+F<br>Reader F9<br>Save page Ctrl+S<br>Sleep background tabs Ctrl+Shift+S<br>Little window Ctrl+Alt+N<br>History Ctrl+H<br>Bookmarks Ctrl+Shift+O<br>Search tabs Ctrl+Shift+A<br>Screenshot Win+Shift+S</div>
+          </details>
         </div>
 
         <div class="card">
           <div class="card-header">
             <span class="card-title" id="site-domain-title">🌐 Site Controls</span>
             <button class="pill-btn pill-orange" id="btn-clear-site-data" onclick="send('CLEAR_SITE_DATA')" title="Clear cookies, localStorage, sessionStorage & cache for this site">🧹 Clear Site Data</button>
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('passwords', document.getElementById('btn-controls'))" title="Saved passwords">🔑 Passwords</button>
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))" title="Camera, microphone, location and more, per site">🛡️ Permissions</button>
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('extensions', document.getElementById('btn-controls'))" title="Add and manage browser extensions">🧩 Extensions</button>
-            <button class="pill-btn pill-soft" onclick="send('NEW_WINDOW'); closeDrawer()" title="New Window (Ctrl+N)">🪟 New Window</button>
-            <button class="pill-btn pill-soft" id="btn-update-filters" onclick="toggleDrawer('blocker', document.getElementById('btn-controls'))" title="Filter lists, My Filters and the element picker">🛡️ Content Blocker</button>
           </div>
           <div class="grid-toggles" id="site-toggles-grid"></div>
         </div>
@@ -1176,7 +1213,7 @@
             <span class="card-title">🔎 Search Engines</span>
           </div>
           <div class="input-row">
-            <input class="text-box" id="new-se-name" placeholder="Name" style="max-width:110px;" />
+            <input class="text-box" id="new-se-name" placeholder="Name" style="max-width:84px;" />
             <input class="text-box" id="new-se-url" placeholder="https://example.com/?q=%s" />
             <button class="pill-btn pill-blue" onclick="addSearchEngine()">Add</button>
           </div>
@@ -1482,8 +1519,6 @@
   const SVG_REVEAL = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg>';
   const SVG_LINK = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6.5 9.5l3-3"/><path d="M7.3 4.3l1-1a2.8 2.8 0 0 1 4 4l-1 1"/><path d="M8.7 11.7l-1 1a2.8 2.8 0 0 1-4-4l1-1"/></svg>';
   const SVG_X = '<svg width="9" height="9" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
-  const speedHistory = new Array(36).fill(0);
-  let peakSpeedBps = 0;
 
   // ---------------------------------------------------------------- Ask sheet
   // askSheet({title, message, fields:[{label, value, list}], ok, danger}) resolves to the field
@@ -1518,8 +1553,9 @@
       scrim.addEventListener('mousedown', (e) => { if (e.target === scrim) askClose(null); });
       document.body.appendChild(scrim);
     }
+    scrim.classList.remove('anchored');
     const fields = o.fields || [];
-    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true">
+    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true"${fields.length ? '' : ' class="alert"'}>
       <h3>${escapeHtml(o.title || '')}</h3>${o.message ? `<p>${escapeHtml(o.message)}</p>` : ''}
       ${fields.map((f, i) => `${f.label ? `<label for="ask-f${i}">${escapeHtml(f.label)}</label>` : ''}
         <input id="ask-f${i}" value="${escapeHtml(f.value || '')}" placeholder="${escapeHtml(f.placeholder || '')}"${f.list ? ` list="ask-l${i}"` : ''} spellcheck="false">
@@ -1671,16 +1707,21 @@
       <input id="bm-title" value="${escapeHtml(o.title || '')}" spellcheck="false">
       ${showUrl ? `<label for="bm-url">Address</label><input id="bm-url" value="${escapeHtml(o.url || '')}" placeholder="example.com" spellcheck="false">` : ''}
       <div class="ask-btns">${o.edit ? '<button class="rm">Remove</button><span style="flex:1"></span>' : ''}<button class="cancel">Cancel</button><button class="ok">${o.edit ? 'Done' : 'Add'}</button></div>`);
-    // Under the bookmark button, right edge aligned with it, as Menu and Downloads hang from theirs.
+    // Always a popover hanging from the toolbar, as in Safari: under the bookmark button when it is
+    // shown, otherwise under the right end of the address field (New Tab page, narrow window).
+    // Same anchor for Add, Edit (also from the sidebar) and Add to Favorites.
     const bmBtn = document.getElementById('btn-bookmark');
-    if (bmBtn && bmBtn.offsetParent !== null && !o.askUrl) {
+    const urlEl = document.getElementById('url-input');
+    const anchorEl = (bmBtn && bmBtn.offsetParent !== null) ? bmBtn : (urlEl && urlEl.parentElement);
+    if (anchorEl) {
       const scrimEl = document.getElementById('ask-scrim');
       scrimEl.classList.add('anchored');
-      const r = bmBtn.getBoundingClientRect(), w = Math.min(340, window.innerWidth - 32);
+      const r = anchorEl.getBoundingClientRect(), w = Math.min(340, window.innerWidth - 32);
       const left = Math.max(12, Math.min(Math.round(r.right - w + 4), window.innerWidth - w - 12));
       card.style.left = left + 'px';
       card.style.top = Math.round(r.bottom + 10) + 'px';
-      const caret = Math.max(14, Math.min(w - 28, Math.round(r.left + r.width / 2 - left - 6)));
+      const caretTarget = anchorEl === bmBtn ? r.left + r.width / 2 : r.right - 24;
+      const caret = Math.max(14, Math.min(w - 28, Math.round(caretTarget - left - 6)));
       card.style.setProperty('--caret-left', caret + 'px');
       card.style.setProperty('--caret-x', (caret + 6) + 'px');
     }
@@ -2475,7 +2516,7 @@
     const total = open.length + closed.length;
     if (tsSel >= total) tsSel = Math.max(0, total - 1);
     let k = 0, h = '';
-    const row = (cls, cmd, t) => `<button class="ts-row ${cls} ${k++ === tsSel ? 'sel' : ''}" data-cmd="${escapeHtml(cmd)}" onclick="tabSearchGo(this.dataset.cmd)">${tsFav(t)}<span class="ts-t">${escapeHtml(t.title || t.url || 'New Tab')}</span><span class="ts-u">${escapeHtml(hostOf(t.url))}</span></button>`;
+    const row = (cls, cmd, t) => `<button class="ts-row ${cls} ${k++ === tsSel ? 'sel' : ''}" data-cmd="${escapeHtml(cmd)}" onclick="tabSearchGo(this.dataset.cmd)">${tsFav(t)}<span class="ts-t">${escapeHtml(t.title || t.url || 'New Tab')}</span><span class="ts-u">${escapeHtml(tsHostOf(t.url))}</span></button>`;
     if (open.length) h += '<div class="ts-label">Open tabs</div>' + open.map(x => row(x.i === active ? 'cur' : '', 'SWITCH_TAB:' + x.i, x.t)).join('');
     if (closed.length) h += '<div class="ts-label">Recently closed</div>' + closed.map(x => row('', 'REOPEN_CLOSED_TAB:' + x.n, x.t)).join('');
     if (!total) h = '<div class="ts-empty">No matching tabs</div>';
@@ -2483,7 +2524,7 @@
     const sel = body.querySelector('.ts-row.sel');
     if (sel) sel.scrollIntoView({ block: 'nearest' });
   }
-  function hostOf(u) {
+  function tsHostOf(u) {
     try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u && u.startsWith('shunno://') ? 'New Tab' : ''; }
   }
   function tabSearchGo(cmd) {
@@ -2849,7 +2890,7 @@
       const rows = f.lists.filter(l => l.group === g);
       if (!rows.length) return '';
       return `<div class="cb-site"><span>${escapeHtml(g)}</span></div>` + rows.map(l => `
-        <div class="cb-row" data-k="${escapeHtml(l.id)}"><span class="lbl" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}${l.on && !l.have ? ' <span class="meta">(downloading)</span>' : ''}</span>
+        <div class="cb-row" data-k="${escapeHtml(l.id)}"><span class="lbl" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}${l.on && l.included_in ? ' <span class="meta">(in ' + escapeHtml(l.included_in) + ')</span>' : (l.on && !l.have ? ' <span class="meta">(downloading)</span>' : '')}</span>
           <button class="switch ${l.on ? 'on' : ''}" role="switch" aria-checked="${l.on}" aria-label="${escapeHtml(l.name)}"
             data-id="${escapeHtml(l.id)}" onclick="this.classList.toggle('on'); send('FILTER_LIST:' + this.dataset.id + '|' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>`).join('');
     }).join('');
@@ -2947,7 +2988,8 @@
   // ---------------------------------------------------------------- Extensions
   const PUZZLE_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 5h2.5a1.5 1.5 0 1 1 3 0H11v2.5a1.5 1.5 0 1 1 0 3V13H8.5a1.5 1.5 0 1 0-3 0H3v-2.5a1.5 1.5 0 1 0 0-3z"/></svg>';
   function extIcon(e, size) {
-    return e.icon ? `<img src="${e.icon}" alt="">` : `<span class="ph" style="${size ? 'width:' + size + 'px;height:' + size + 'px' : ''}">${escapeHtml(profileInitial(e.name))}</span>`;
+    const initial = (Array.from(String(e.name || '?').trim())[0] || '?').toUpperCase();
+    return e.icon ? `<img src="${escapeHtml(e.icon)}" alt="">` : `<span class="ph" style="${size ? 'width:' + size + 'px;height:' + size + 'px' : ''}">${escapeHtml(initial)}</span>`;
   }
   function renderExtensions(state) {
     const list = state.extensions || [];
@@ -3025,6 +3067,16 @@
       case 'downloads': toggleDrawer('downloads', document.getElementById('btn-downloads')); break;
       case 'reader': send('READER_MODE'); break;
       case 'bookmark': bookmarkCurrentPage(); break;
+      case 'save-page': send('SAVE_OFFLINE_HTML'); break;
+      case 'sleep-tabs': send('SLEEP_INACTIVE_TABS'); break;
+      case 'history': case 'bookmarks': {
+        const v = id === 'history' ? 'history' : 'bookmarks';
+        if (activeDrawer !== 'bookmarks') toggleDrawer('bookmarks', document.getElementById('btn-library'));
+        setLibView(v);
+        setTimeout(() => { const q = document.getElementById('lib-search'); if (q) q.focus(); }, 50);
+        break;
+      }
+      case 'tab-search': if (activeDrawer !== 'tabsearch') toggleDrawer('tabsearch', document.getElementById('btn-tabsearch')); break;
     }
   }
   window.__shunnoShortcut = runShortcut;
@@ -3342,11 +3394,6 @@
           </div>
         `).join('');
 
-    const rBtn = document.getElementById('btn-reader-toggle');
-    if (rBtn) {
-      rBtn.className = 'pill-btn ' + (state.active_reader ? 'pill-blue' : 'pill-soft');
-      rBtn.textContent = state.active_reader ? '📖 Reader: ON' : '📖 Reader';
-    }
 
     const globalItems = [
       ['force_dark_pages', '🌑 Darken All Sites', state.global.force_dark_pages],
@@ -3412,8 +3459,8 @@
         `).join('');
 
     document.getElementById('search-engines-list').innerHTML = (state.global.search_engines || []).map((se, i) => `
-      <div class="list-row">
-        <div style="overflow:hidden;">
+      <div class="list-row se-row">
+        <div class="se-txt" title="${escapeHtml(se.query_url)}">
           <span style="font-size:12px;font-weight:600;">${escapeHtml(se.name)}</span>
           <span class="meta" style="margin-left:6px;">${escapeHtml(se.query_url)}</span>
         </div>
@@ -3446,31 +3493,12 @@
 
     renderLibrary();
 
-    // Update live download speed sparkline
+    // Live total download speed in the Downloads header (the old sparkline elements are gone).
     const totalSpeed = state.downloads
       .filter(d => d.status === 'DOWNLOADING')
       .reduce((acc, d) => acc + (d.speed_bps || 0), 0);
-    if (totalSpeed > peakSpeedBps) peakSpeedBps = totalSpeed;
-    speedHistory.push(totalSpeed);
-    if (speedHistory.length > 36) speedHistory.shift();
-
     const liveSpdEl = document.getElementById('dl-live-speed');
-    const peakSpdEl = document.getElementById('dl-peak-speed');
     if (liveSpdEl) liveSpdEl.textContent = totalSpeed > 0 ? '· ' + fmtBytes(totalSpeed) + '/s' : '';
-    if (peakSpdEl) peakSpdEl.textContent = 'Peak: ' + fmtBytes(peakSpeedBps) + '/s';
-
-    const polyLine = document.getElementById('dl-speed-line');
-    const polyArea = document.getElementById('dl-speed-area');
-    if (polyLine && polyArea) {
-      const maxVal = Math.max(10240, ...speedHistory);
-      const pts = speedHistory.map((v, i) => {
-        const x = (i / (speedHistory.length - 1)) * 360;
-        const y = 34 - ((v / maxVal) * 30);
-        return x.toFixed(1) + ',' + y.toFixed(1);
-      }).join(' ');
-      polyLine.setAttribute('points', pts);
-      polyArea.setAttribute('points', '0,36 ' + pts + ' 360,36');
-    }
 
     const clearSiteBtn = document.getElementById('btn-clear-site-data');
     if (clearSiteBtn) {
@@ -3504,7 +3532,7 @@
       return '<svg width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#6573FF"/><circle cx="11" cy="11" r="4" fill="none" stroke="#FFF" stroke-width="2.2"/><line x1="14" y1="14" x2="17.5" y2="17.5" stroke="#FFF" stroke-width="2.2" stroke-linecap="round"/></svg>';
     }
     const letter = escapeHtml((name || 'S').charAt(0).toUpperCase());
-    return `<span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:4px;background:var(--blue);color:#fff;font-size:10px;font-weight:800;">${letter}</span>`;
+    return `<span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:var(--blue);color:#fff;font-size:9px;font-weight:800;">${letter}</span>`;
   }
 
   function toggleEngineMenu(e) {
@@ -3556,9 +3584,15 @@
     } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') {
       e.preventDefault();
       if (!e.repeat) runShortcut('reopen-tab');
-    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && ({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark' })[e.key.toLowerCase()]) {
+    } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
-      if (!e.repeat) runShortcut(({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark' })[e.key.toLowerCase()]);
+      if (!e.repeat) runShortcut('sleep-tabs');
+    } else if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'o' || e.key.toLowerCase() === 'a')) {
+      e.preventDefault();
+      if (!e.repeat) runShortcut(e.key.toLowerCase() === 'o' ? 'bookmarks' : 'tab-search');
+    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && ({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page', h: 'history' })[e.key.toLowerCase()]) {
+      e.preventDefault();
+      if (!e.repeat) runShortcut(({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page', h: 'history' })[e.key.toLowerCase()]);
     } else if (e.ctrlKey && !e.shiftKey && !e.altKey) {
       const k = e.key.toLowerCase();
       if (k === 'r') { e.preventDefault(); send('RELOAD'); }

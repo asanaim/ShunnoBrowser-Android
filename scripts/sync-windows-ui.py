@@ -24,3 +24,19 @@ for name in ["content_guard.min.js", "readability.min.js", "reader.js", "offline
 version = next(l.split('"')[1] for l in (src / "Cargo.toml").read_text().splitlines() if l.startswith("version"))
 (dst / "WINDOWS_VERSION").write_text(version + "\n")
 print(f"Synced Windows UI v{version} into {dst}")
+
+# Scriptlets (`site##+js(name, args)` filter rules): the Windows implementations, in a JSON asset the
+# Android host assembles per page (core/filter/Scriptlets.kt).
+import json
+import re
+sl = (src / "src/scriptlets.rs").read_text(encoding="utf-8")
+helpers = re.search(r'const HELPERS: &str = r#"(.*?)"#;', sl, re.S).group(1)
+table = sl[sl.index("const SCRIPTLETS"):sl.index("fn base64")]
+items = []
+for m in re.finditer(r'\(\s*"([^"]+)",\s*&\[([^\]]*)\],\s*r#"(.*?)"#,\s*\)', table, re.S):
+    names = [m.group(1)] + re.findall(r'"([^"]+)"', m.group(2))
+    body = m.group(3)
+    fn = re.match(r'function ([A-Za-z0-9_]+)\(', body).group(1)
+    items.append({"names": names, "fn": fn, "src": body})
+(dst / "scriptlets.json").write_text(json.dumps({"helpers": helpers, "scriptlets": items}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+print(f"Scriptlets: {len(items)}")

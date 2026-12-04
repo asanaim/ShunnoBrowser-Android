@@ -8,7 +8,7 @@
 | JVM `HostLogicTest` | 8 | Windows `sanitize_url` rules, LAN guard, wildcard batches, categories, user script @match, update version order, password origins, speed limiter accuracy, site flag order |
 | UI tests (`tests/ui`, Chromium) | 51 checks | Muted play is not audible, unmuting is; Tap over a video shows the download pill, tap elsewhere does not; PiP button reaches the host; request helper only on YouTube; Diagnostics card; The Windows toolbar with the Android adapter: no script errors at phone, dark and tablet sizes; tablet portrait and landscape, Chromebook 1366x768 and a 600 px window, 1920x1080: no overflow, address field usable, toolbar height reported; YouTube quality rows in the Streams panel send the spec URL; viewport; desktop controls hidden; `window.ipc` cannot be replaced; drawers, address field, shortcuts and permission prompt send the right commands; the page script with the Android shim: token on every message, class and id report, host CSS applied, channel not replaceable, mute |
 
-Last run 2026-11-27: 37 of 37 JVM tests, 21 of 21 UI checks, lint 0 errors.
+Last run 2026-12-04 (1.1.0): 84 of 84 JVM tests run (5 live network checks skipped), 71 of 71 UI checks, lint 0 errors.
 
 ## Not automated
 

@@ -5,8 +5,9 @@ import android.os.Build
 import android.webkit.WebView
 import io.github.asanaim.shunno.BuildConfig
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -20,7 +21,9 @@ object Diag {
     private val lines = ArrayDeque<String>()
     private var file: File? = null
     private var crashFile: File? = null
-    private val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
+    /** Thread safe (the crash handler formats outside [log]'s lock). */
+    private val formatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss", Locale.US).withZone(ZoneId.systemDefault())
+    private fun stamp(ms: Long = System.currentTimeMillis()): String = formatter.format(Instant.ofEpochMilli(ms))
 
     fun init(context: Context) {
         val dir = File(context.filesDir, "diag").apply { mkdirs() }
@@ -31,7 +34,7 @@ object Diag {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             runCatching {
-                crashFile!!.writeText("${fmt.format(Date())} crash on ${thread.name}\n${e.stackTraceToString().take(20_000)}")
+                crashFile!!.writeText("${stamp()} crash on ${thread.name}\n${e.stackTraceToString().take(20_000)}")
             }
             previous?.uncaughtException(thread, e)
         }
@@ -61,7 +64,7 @@ object Diag {
                 android.app.ApplicationExitInfo.REASON_OTHER -> "other"
                 else -> "reason ${e.reason}"
             }
-            val at = fmt.format(Date(e.timestamp))
+            val at = stamp(e.timestamp)
             var detail = ""
             if (e.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || e.reason == android.app.ApplicationExitInfo.REASON_ANR) {
                 detail = runCatching {
@@ -94,8 +97,10 @@ object Diag {
         return true
     }
 
-    @Synchronized fun log(area: String, message: String) {
-        val line = "${fmt.format(Date())} [$area] ${scrub(message).take(600)}"
+    /** [private]: the line concerns a private tab and is not recorded (hosts, ids, file names). */
+    @Synchronized fun log(area: String, message: String, private: Boolean = false) {
+        if (private) return
+        val line = "${stamp()} [$area] ${scrub(message).take(600)}"
         lines.addLast(line)
         while (lines.size > MAX_LINES) lines.removeFirst()
         runCatching {

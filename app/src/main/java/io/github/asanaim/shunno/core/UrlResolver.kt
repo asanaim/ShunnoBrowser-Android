@@ -13,18 +13,21 @@ object UrlResolver {
      * content:, intent:, data:) becomes a search, which closes the self-XSS path through the
      * address field.
      */
-    fun resolve(input: String, engine: SearchEngine): String? {
+    fun resolve(input: String, engine: SearchEngine): String? = resolve(input) { engine.searchUrl(it) }
+
+    /** As above with any search function (the host's active engine template). */
+    fun resolve(input: String, search: (String) -> String): String? {
         val text = input.trim()
         if (text.isEmpty()) return null
         if (text.equals("about:blank", ignoreCase = true)) return "about:blank"
-        if (text.any { it.isWhitespace() }) return engine.searchUrl(text)
+        if (text.any { it.isWhitespace() }) return search(text)
 
         val scheme = Hosts.schemeOf(text)
         if (scheme == "http" || scheme == "https") {
-            return if (Hosts.hostOf(text) != null) text else engine.searchUrl(text)
+            return if (Hosts.hostOf(text) != null) text else search(text)
         }
         if (scheme != null && schemeLike.containsMatchIn(text) && !looksLikeHostWithPort(text)) {
-            return engine.searchUrl(text)
+            return search(text)
         }
 
         val hostPart = text.substringBefore('/').substringBefore('?').substringBefore('#')
@@ -33,7 +36,7 @@ object UrlResolver {
             isLocalHost(host) -> "http://$text"
             isIpHost(host) -> "http://$text"
             isDomain(host) -> "https://$text"
-            else -> engine.searchUrl(text)
+            else -> search(text)
         }
     }
 

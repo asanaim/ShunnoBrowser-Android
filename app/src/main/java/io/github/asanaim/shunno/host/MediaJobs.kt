@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.IOException
@@ -39,6 +40,8 @@ import javax.crypto.spec.SecretKeySpec
  */
 object MediaJobs {
     private const val MAX_PLAYLIST = 8 * 1024 * 1024
+    /** A single HLS segment over this is refused (Windows v2.48.0); up to [HLS_PARALLEL] are held at once. */
+    private const val MAX_SEGMENT = 256L * 1024 * 1024
     const val DEFAULT_YT_NAME = "YouTube video.mp4"
 
     lateinit var appContext: Context
@@ -102,7 +105,7 @@ object MediaJobs {
                 }
             } catch (e: Exception) {
                 if (aSegs != null) throw IOException("Could not merge this stream's video and audio on this phone (${e.message})")
-                Diag.log("hls", "remux failed, saving raw stream: ${e.javaClass.simpleName}: ${e.message}")
+                Diag.log("hls", "remux failed, saving raw stream: ${e.javaClass.simpleName}: ${e.message}", t.fromPrivate)
                 // Raw stream: .ts, or .mp4 when the segments are fMP4.
                 val fmp4 = vSegs.any { it.isInit }
                 appContext.contentResolver.delete(uri, null, null)
@@ -144,7 +147,7 @@ object MediaJobs {
             fun launchNext() {
                 val s = segs[next++]
                 window.addLast(async(Dispatchers.IO) {
-                    var bytes = fetchBytes(d, t, s.url, s.range, cookies, 512L * 1024 * 1024)
+                    var bytes = fetchBytes(d, t, s.url, s.range, cookies, MAX_SEGMENT)
                     s.key?.let { k ->
                         val key = keys.getOrPut(k.url) { fetchBytes(d, t, k.url, null, cookies, 64).also { if (it.size != 16) throw IOException("Bad HLS key") } }
                         val iv = k.iv ?: ByteArray(16).also { b -> var v = s.seq; for (i in 15 downTo 8) { b[i] = (v and 0xff).toByte(); v = v shr 8 } }
@@ -183,12 +186,12 @@ object MediaJobs {
         val (id, itags) = YouTube.parseSpec(t.url) ?: throw IOException("Not a YouTube download")
         t.segmentMap = "[Resolving]"
         try {
-            youtubeWith(d, t, cookies, id, itags, YouTubeResolver.forDownload(id, forceFresh = false))
+            youtubeWith(d, t, cookies, id, itags, YouTubeResolver.forDownload(id, forceFresh = false, incognito = t.fromPrivate))
         } catch (e: io.github.asanaim.shunno.core.download.HttpStatusException) {
             if (e.code != 403) throw e
-            Diag.log("youtube", "$id: media URL refused (403), asking YouTube again")
+            Diag.log("youtube", "$id: media URL refused (403), asking YouTube again", t.fromPrivate)
             t.segState = null
-            youtubeWith(d, t, cookies, id, itags, YouTubeResolver.forDownload(id, forceFresh = true))
+            youtubeWith(d, t, cookies, id, itags, YouTubeResolver.forDownload(id, forceFresh = true, incognito = t.fromPrivate))
         }
     }
 
@@ -330,45 +333,73 @@ object MediaJobs {
         }
     }
 
-    private fun fetchText(d: Downloads, t: DlTask, url: String, cookies: CookieManager): String =
+    private suspend fun fetchText(d: Downloads, t: DlTask, url: String, cookies: CookieManager): String =
         String(fetchBytes(d, t, url, null, cookies, MAX_PLAYLIST.toLong())).also {
             if (!it.trimStart().removePrefix("\uFEFF").startsWith("#EXTM3U")) throw IOException(
                 if (it.trimStart().startsWith("<")) "The playlist link answered with a web page (expired or needs the site's sign-in)" else "Not an HLS playlist",
             )
         }
 
-    private fun fetchBytes(d: Downloads, t: DlTask, url: String, range: LongRange?, cookies: CookieManager, max: Long): ByteArray {
+    /**
+     * One playlist, key or segment. Every address, including each redirect, must pass
+     * [Hosts.mayConnect]: a public playlist cannot point the fetch at the local network (variant,
+     * audio rendition, key or segment URLs). Retries wait with [delay], so cancelling the task stops
+     * them, and the open connection is closed when the coroutine is cancelled.
+     */
+    private suspend fun fetchBytes(d: Downloads, t: DlTask, url: String, range: LongRange?, cookies: CookieManager, max: Long): ByteArray {
+        val local = Hosts.localStartHost(t.url)
         var attempt = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             try {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 20_000
-                c.readTimeout = 30_000
-                d.userAgent?.let { c.setRequestProperty("User-Agent", it) }
-                t.referer?.let { c.setRequestProperty("Referer", it) }
-                cookies.getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
-                range?.let { c.setRequestProperty("Range", "bytes=${it.first}-${it.last}") }
-                try {
-                    val code = c.responseCode
-                    if (code !in 200..299) throw IOException("Server answered $code")
-                    val out = java.io.ByteArrayOutputStream()
-                    c.inputStream.use { input ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            if (out.size() > max) throw IOException("Response too large")
-                        }
-                    }
-                    return out.toByteArray()
-                } finally {
-                    c.disconnect()
-                }
+                return fetchOnce(d, t, url, range, cookies, max, local)
             } catch (e: IOException) {
-                if (++attempt > 3) throw e
-                Thread.sleep(1000L shl attempt)
+                if (e is BlockedException || ++attempt > 3) throw e
+                delay(1000L shl attempt)
             }
         }
+    }
+
+    private class BlockedException : IOException("A playlist address leads to the local network; not fetched")
+
+    private suspend fun fetchOnce(d: Downloads, t: DlTask, start: String, range: LongRange?, cookies: CookieManager, max: Long, local: String?): ByteArray {
+        var url = start
+        repeat(6) {
+            if (!Hosts.mayConnect(url, local)) throw BlockedException()
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 20_000
+            c.readTimeout = 30_000
+            d.userAgent?.let { c.setRequestProperty("User-Agent", it) }
+            t.referer?.let { c.setRequestProperty("Referer", it) }
+            cookies.getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
+            range?.let { c.setRequestProperty("Range", "bytes=${it.first}-${it.last}") }
+            val job = currentCoroutineContext()[kotlinx.coroutines.Job]
+            val onCancel = job?.invokeOnCompletion { if (it != null) c.disconnect() }
+            try {
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val loc = c.getHeaderField("Location") ?: throw IOException("Redirect without an address")
+                    url = java.net.URI(url).resolve(loc.trim()).toString()
+                    return@repeat
+                }
+                if (code !in 200..299) throw IOException("Server answered $code")
+                val out = java.io.ByteArrayOutputStream()
+                c.inputStream.use { input ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        if (out.size() > max) throw IOException("Response too large")
+                    }
+                }
+                return out.toByteArray()
+            } finally {
+                onCancel?.dispose()
+                c.disconnect()
+            }
+        }
+        throw IOException("Too many redirects")
     }
 }

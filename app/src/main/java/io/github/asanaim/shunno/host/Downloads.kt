@@ -188,7 +188,9 @@ class Downloads(private val context: Context, private val store: Store, private 
     fun runningCount(): Int = synchronized(lock) { tasks.count { it.status == "DOWNLOADING" || it.status == "MUXING" } }
 
     private fun save() {
-        val text = synchronized(lock) { JSONArray().apply { tasks.forEach { put(it.persistJson()) } }.toString() }
+        // Downloads from private tabs stay in the list for this session only: their address, file name
+        // and referrer are never written to disk (the saved file itself is kept, as in other browsers).
+        val text = synchronized(lock) { JSONArray().apply { tasks.filter { !it.fromPrivate }.forEach { put(it.persistJson()) } }.toString() }
         store.write("downloads_queue.json", text)
     }
 
@@ -299,7 +301,14 @@ class Downloads(private val context: Context, private val store: Store, private 
             t.scheduledStartEpoch = null
             if (t.segmentMap == "[Scheduled]") t.segmentMap = ""
             if (!cookieSources.containsKey(id)) {
-                cookieSources[id] = if (t.fromPrivate) privateCookies() ?: CookieManager.getInstance() else CookieManager.getInstance()
+                // A private download never falls back to the normal profile's (signed in) cookies.
+                val source = if (t.fromPrivate) privateCookies() else CookieManager.getInstance()
+                if (source == null) {
+                    t.status = "ERROR"
+                    t.errorMessage = "The private tab's cookies are gone; start the download again from a private tab."
+                    return
+                }
+                cookieSources[id] = source
             }
         }
         save()
@@ -476,7 +485,7 @@ class Downloads(private val context: Context, private val store: Store, private 
                 is HttpStatusException -> "Server answered ${e.code}"
                 else -> e.message ?: e.javaClass.simpleName
             }
-            Diag.log("download", "${t.kind.ifEmpty { "HTTP" }} ${Hosts.hostOf(t.url)} ${t.fileName}: ${t.errorMessage} (${e.javaClass.simpleName})")
+            Diag.log("download", "${t.kind.ifEmpty { "HTTP" }} ${Hosts.hostOf(t.url)} ${t.fileName}: ${t.errorMessage} (${e.javaClass.simpleName})", t.fromPrivate)
         } finally {
             synchronized(lock) { jobs.remove(t.id) }
             save()
@@ -488,6 +497,7 @@ class Downloads(private val context: Context, private val store: Store, private 
     fun request(t: DlTask, url: String, cookies: CookieManager, ua: String? = null) = DownloadRequest(
         url = url, userAgent = ua ?: userAgent, referer = t.referer, cookies = { u -> cookies.getCookie(u) },
         connections = if (Hosts.hostOf(url)?.endsWith("googlevideo.com") == true) minOf(t.threads, YT_CONNECTIONS) else t.threads,
+        allowedLocalHost = Hosts.localStartHost(t.url),
     )
 
     @Volatile var userAgent: String? = null

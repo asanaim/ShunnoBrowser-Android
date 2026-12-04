@@ -1,5 +1,7 @@
 package io.github.asanaim.shunno.core.download
 
+import io.github.asanaim.shunno.core.Hosts
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -34,6 +36,10 @@ class DownloadRequest(
     /** Cookie header for a URL, looked up again after every cross host redirect. */
     val cookies: (String) -> String?,
     val connections: Int,
+    /** The one non-public host this download may connect to (see [io.github.asanaim.shunno.core.Hosts.mayConnect]). */
+    val allowedLocalHost: String? = io.github.asanaim.shunno.core.Hosts.localStartHost(url),
+    /** Every hop is checked with this; tests replace it. */
+    val mayConnect: (String) -> Boolean = { io.github.asanaim.shunno.core.Hosts.mayConnect(it, allowedLocalHost) },
 )
 
 data class ProbeResult(
@@ -64,7 +70,12 @@ class DownloadEngine(
 ) {
 
     suspend fun probe(request: DownloadRequest): ProbeResult = withContext(Dispatchers.IO) {
-        val conn = connect(request, request.url, mapOf("Range" to "bytes=0-0"))
+        var conn = connect(request, request.url, mapOf("Range" to "bytes=0-0"))
+        // 416: an empty file, or a server that refuses the one byte range; ask once without a range.
+        if (conn.responseCode == 416) {
+            conn.disconnect()
+            conn = connect(request, request.url, emptyMap())
+        }
         try {
             val code = conn.responseCode
             val finalUrl = conn.url.toString()
@@ -223,6 +234,7 @@ class DownloadEngine(
         repeat(MAX_REDIRECTS + 1) {
             val scheme = current.substringBefore(':').lowercase()
             if (scheme != "http" && scheme != "https") throw IOException("unsupported scheme")
+            if (!request.mayConnect(current)) throw IOException("blocked: the address leads to the local network")
             val conn = openConnection(URL(current))
             conn.instanceFollowRedirects = false
             conn.connectTimeout = connectTimeoutMs
@@ -230,7 +242,11 @@ class DownloadEngine(
             conn.useCaches = false
             conn.setRequestProperty("Accept-Encoding", "identity")
             request.userAgent?.let { conn.setRequestProperty("User-Agent", it) }
-            request.referer?.let { conn.setRequestProperty("Referer", it) }
+            // After a redirect to another host only the page's origin is sent, as browsers do by default.
+            request.referer?.let { r ->
+                val sameHost = Hosts.hostOf(current) == Hosts.hostOf(url)
+                conn.setRequestProperty("Referer", if (sameHost) r else originOf(r))
+            }
             request.cookies(current)?.takeIf { it.isNotBlank() }?.let { conn.setRequestProperty("Cookie", it) }
             extra.forEach { (k, v) -> conn.setRequestProperty(k, v) }
             val code = conn.responseCode
@@ -248,6 +264,14 @@ class DownloadEngine(
 
     companion object {
         private const val MAX_REDIRECTS = 8
+
+        /** `https://host[:port]/` of a URL, or the URL itself if it cannot be parsed. */
+        fun originOf(u: String): String = try {
+            val x = URI(u)
+            x.scheme + "://" + x.rawAuthority + "/"
+        } catch (_: Exception) {
+            u
+        }
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
         fun validator(probe: ProbeResult): String? {

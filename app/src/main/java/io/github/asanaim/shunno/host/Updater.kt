@@ -26,7 +26,11 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
     @Volatile var label = ""
     private var apk: File? = null
 
+    /** One check at a time: two at once would write the same update.apk. */
+    private val checking = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun check() {
+        if (!checking.compareAndSet(false, true)) return
         scope.launch(Dispatchers.IO) {
             try {
                 val o = JSONObject(get(LATEST_API, 1 shl 20).toString(Charsets.UTF_8))
@@ -56,6 +60,8 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
             } catch (e: Exception) {
                 kind = "failed"
                 label = "Update check failed: ${e.message}"
+            } finally {
+                checking.set(false)
             }
             onChange()
         }
