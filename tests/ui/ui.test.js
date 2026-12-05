@@ -294,6 +294,30 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   await p2.waitForTimeout(200);
   check('PiP button asks the host for Android PiP', got.includes(token + '|PIP_REQ:video'), JSON.stringify(got));
   check('request helper exists only on YouTube', await p2.evaluate(() => typeof window.__shunnoNetTest === 'undefined'));
+  // Notification previous/next reach the page's own media session handlers.
+  const mh = await p2.evaluate(() => { window.__nextCalls = 0; navigator.mediaSession.setActionHandler('nexttrack', () => { window.__nextCalls++; });
+    const ok = window.__shunnoMediaAction('nexttrack'); return { ok, calls: window.__nextCalls, none: window.__shunnoMediaAction('previoustrack') }; });
+  check('notification Next calls the page media session handler; missing handler reports false', mh.ok && mh.calls === 1 && mh.none === false, JSON.stringify(mh));
+  // PiP on YouTube: the page sees a visible, focused document (it paused on focus loss in PiP).
+  const p3 = await browser.newPage({ viewport: { width: 412, height: 800 }, isMobile: true, hasTouch: true });
+  await p3.route('https://m.youtube.com/**', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>yt</title><body>yt</body>' }));
+  await p3.addInitScript(() => { window.shunnoNative = { postMessage: () => {} }; });
+  await p3.addInitScript(fs.readFileSync(path.join(assets, 'android/page_shim.js'), 'utf8').replace('__SHUNNO_IPC_TOKEN__', token).replace(/__SHUNNO_NET_FN__/g, '__shunnoNetTest').replace("'__SHUNNO_BG__'", "'false'"));
+  await p3.goto('https://m.youtube.com/watch?v=x');
+  const pip = await p3.evaluate(() => {
+    let blurs = 0, vis = 0;
+    window.addEventListener('blur', () => blurs++);
+    document.addEventListener('visibilitychange', () => vis++);
+    window.__shunnoSetPip(true);
+    window.dispatchEvent(new Event('blur'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    const during = { blurs, vis, focus: document.hasFocus(), hidden: document.hidden, state: document.visibilityState };
+    window.__shunnoSetPip(false);
+    window.dispatchEvent(new Event('blur'));
+    return { during, after: { blurs } };
+  });
+  check('YouTube in PiP: blur and visibilitychange are hidden from the page, focus reported', pip.during.blurs === 0 && pip.during.vis === 0 && pip.during.focus === true && pip.during.hidden === false && pip.after.blurs === 1, JSON.stringify(pip));
+  await p3.close();
   // Background play follows unmuting (m.youtube.com starts muted; a tap unmutes without a new play event).
   got.length = 0;
   await p2.evaluate(() => {

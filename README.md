@@ -12,7 +12,7 @@ Signing certificate SHA-256: `c13d498b13ba052bb6beea9c628dc8ec370afdd1636a994060
 Releases published from version tags (see `docs/DEPLOYMENT.md`) carry the same file as
 `releases/latest/download/ShunnoBrowser.apk`; the in-app updater reads those releases.
 
-Status: **1.1.1, preview quality.** Lint, JVM tests and UI integration checks pass. The owner
+Status: **1.1.2, preview quality.** Lint, JVM tests and UI integration checks pass. The owner
 tests each release on a phone and in BlueStacks; what has not been checked on a device is listed
 in [Known limitations](#known-limitations).
 

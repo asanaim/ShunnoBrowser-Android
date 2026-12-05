@@ -11,6 +11,23 @@ class SearchEngineEntry(var name: String, var queryUrl: String) {
     fun json(): JSONObject = JSONObject().put("name", name).put("query_url", queryUrl)
 
     companion object {
+        /**
+         * A typed search address made usable, or null. Accepted: with or without https:// (http is
+         * upgraded), a trailing "=" without %s (%s is added there), exactly one %s after the site name.
+         * A bare site ("duckduckgo.com") is refused: where the words go cannot be guessed.
+         */
+        fun normalizeTemplate(raw: String): String? {
+            var q = raw.trim()
+            if (q.isEmpty() || q.any { it.isWhitespace() }) return null
+            if (q.startsWith("http://", ignoreCase = true)) q = "https://" + q.substring(7)
+            else if (!q.startsWith("https://", ignoreCase = true)) q = "https://$q"
+            if (!q.contains("%s")) {
+                if (!q.endsWith("=")) return null
+                q += "%s"
+            }
+            return io.github.asanaim.shunno.core.SearchEngine.validateCustomTemplate(q)
+        }
+
         /** Bing is removed for good (owner's decision, 1.0.8): never listed, restored or added. */
         fun isBlocked(url: String): Boolean {
             val h = runCatching { java.net.URI(url.replace("%s", "q")).host }.getOrNull()?.lowercase() ?: return false

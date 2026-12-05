@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.2 (2026-12-05)
+
+### Fixed
+- Media notification: Previous and Next buttons (the page's own media session handlers, else
+  YouTube's buttons, else 10 s back and forward), a progress bar that can be dragged when the
+  length is known, and the video's artwork, title and channel from the page (artwork is fetched
+  like a download; nothing for private tabs).
+- Picture-in-Picture on YouTube: Play played for a moment and stopped. YouTube pauses when its
+  window loses focus, which it does in PiP; while in PiP the page now sees a visible, focused
+  document, and a pause by the page within 3 s of Play is undone (twice at most).
+- Adding a search engine: the result is shown as a message (a refused address looked like nothing
+  happened). Addresses without https://, with http:// or ending in "=" are accepted; a bare site
+  name is refused with an example.
+
 ## 1.1.1 (2026-12-04)
 
 ### Changed

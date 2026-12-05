@@ -34,6 +34,9 @@ class MediaService : Service() {
                 override fun onPlay() { control?.invoke("play") }
                 override fun onPause() { control?.invoke("pause") }
                 override fun onStop() { control?.invoke("stop") }
+                override fun onSkipToNext() { control?.invoke("next") }
+                override fun onSkipToPrevious() { control?.invoke("prev") }
+                override fun onSeekTo(pos: Long) { control?.invoke("seek:$pos") }
             })
             isActive = true
         }
@@ -46,6 +49,8 @@ class MediaService : Service() {
         when (intent?.action) {
             ACTION_PLAY -> control?.invoke("play")
             ACTION_PAUSE -> control?.invoke("pause")
+            ACTION_NEXT -> control?.invoke("next")
+            ACTION_PREV -> control?.invoke("prev")
             ACTION_STOP -> {
                 control?.invoke("stop")
                 stopSelfNow()
@@ -62,11 +67,25 @@ class MediaService : Service() {
 
     private fun refresh() {
         val s = session ?: return
-        s.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title).putString(MediaMetadata.METADATA_KEY_ARTIST, site).build())
+        val meta = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist.ifBlank { site })
+        art?.let { meta.putBitmap(MediaMetadata.METADATA_KEY_ART, it) }
+        if (durationMs > 0) meta.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+        s.setMetadata(meta.build())
+        // Previous and next (the page's own handlers, YouTube's buttons, else 10 s back and forward),
+        // and seeking on the progress bar when the length is known.
+        var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+            PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        if (durationMs > 0) actions = actions or PlaybackState.ACTION_SEEK_TO
         s.setPlaybackState(
             PlaybackState.Builder()
-                .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP)
-                .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
+                .setActions(actions)
+                .setState(
+                    if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                    if (durationMs > 0) positionMs else PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                    if (playing) rate else 0f,
+                )
                 .build(),
         )
         startForeground(NOTIFICATION_ID, notification(s), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
@@ -91,9 +110,12 @@ class MediaService : Service() {
             .setContentIntent(open)
             .setOngoing(playing)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(action(android.R.drawable.ic_media_previous, "Previous", ACTION_PREV))
             .addAction(if (playing) action(android.R.drawable.ic_media_pause, "Pause", ACTION_PAUSE) else action(android.R.drawable.ic_media_play, "Play", ACTION_PLAY))
+            .addAction(action(android.R.drawable.ic_media_next, "Next", ACTION_NEXT))
             .addAction(action(android.R.drawable.ic_menu_close_clear_cancel, "Close", ACTION_STOP))
-            .setStyle(Notification.MediaStyle().setMediaSession(s.sessionToken).setShowActionsInCompactView(0, 1))
+            .apply { art?.let { setLargeIcon(it) } }
+            .setStyle(Notification.MediaStyle().setMediaSession(s.sessionToken).setShowActionsInCompactView(0, 1, 2))
             .build()
     }
 
@@ -115,6 +137,8 @@ class MediaService : Service() {
         private const val ACTION_PLAY = "io.github.asanaim.shunno.media.PLAY"
         private const val ACTION_PAUSE = "io.github.asanaim.shunno.media.PAUSE"
         private const val ACTION_STOP = "io.github.asanaim.shunno.media.STOP"
+        private const val ACTION_NEXT = "io.github.asanaim.shunno.media.NEXT"
+        private const val ACTION_PREV = "io.github.asanaim.shunno.media.PREV"
 
         /** "play", "pause" or "stop", handled by the window that owns the playing tab. */
         @Volatile var control: ((String) -> Unit)? = null
@@ -122,6 +146,23 @@ class MediaService : Service() {
         @Volatile private var title = ""
         @Volatile private var site = ""
         @Volatile private var playing = false
+        @Volatile private var artist = ""
+        @Volatile private var art: android.graphics.Bitmap? = null
+        @Volatile private var durationMs = 0L
+        @Volatile private var positionMs = 0L
+        @Volatile private var rate = 1f
+
+        /** What the page says about the media (navigator.mediaSession and the media element). */
+        fun details(context: Context, who: Any, pageTitle: String, pageArtist: String, artwork: android.graphics.Bitmap?, duration: Long, position: Long, speed: Float) {
+            if (owner !== who) return
+            if (pageTitle.isNotBlank()) title = pageTitle
+            artist = pageArtist
+            art = artwork
+            durationMs = duration.coerceAtLeast(0)
+            positionMs = position.coerceIn(0, if (duration > 0) duration else Long.MAX_VALUE)
+            rate = speed.takeIf { it > 0f } ?: 1f
+            instance?.refresh()
+        }
         @Volatile private var instance: MediaService? = null
 
         /**
@@ -131,6 +172,11 @@ class MediaService : Service() {
          * keeps the process).
          */
         fun update(context: Context, newOwner: Any, onControl: (String) -> Unit, pageTitle: String, host: String, isPlaying: Boolean) {
+            if (owner !== newOwner || site != host) {
+                artist = ""
+                art = null
+                durationMs = 0
+            }
             owner = newOwner
             control = onControl
             title = pageTitle.ifBlank { host }

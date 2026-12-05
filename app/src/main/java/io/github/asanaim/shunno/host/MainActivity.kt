@@ -208,20 +208,101 @@ open class MainActivity : Activity() {
             t.playingAudio && t.audible -> {
                 mediaTab = t
                 MediaService.update(this, this, ::mediaControl, title, if (t.incognito) "" else host, true)
+                refreshMediaDetails(t)
             }
             t === mediaTab && inForeground -> stopMedia()
-            t === mediaTab -> MediaService.update(this, this, ::mediaControl, title, if (t.incognito) "" else host, false)
+            t === mediaTab -> {
+                MediaService.update(this, this, ::mediaControl, title, if (t.incognito) "" else host, false)
+                refreshMediaDetails(t)
+            }
         }
     }
 
     private fun mediaControl(cmd: String) = ui.post {
         val t = mediaTab ?: return@post
-        val js = when (cmd) {
-            "play" -> "(function(){const m=[...document.querySelectorAll('video,audio')];const p=m.find(x=>!x.paused)||m.find(x=>x.currentTime>0&&!x.ended)||m[0];if(p){const r=p.play();if(r&&r.catch)r.catch(()=>{});}})()"
+        val js = when {
+            cmd == "play" -> "(function(){const m=[...document.querySelectorAll('video,audio')];const p=m.find(x=>!x.paused)||m.find(x=>x.currentTime>0&&!x.ended)||m[0];if(p){const r=p.play();if(r&&r.catch)r.catch(()=>{});}})()"
+            cmd == "next" -> MEDIA_SKIP_JS.replace("ACTION", "nexttrack").replace("SELECTOR", NEXT_BUTTONS).replace("STEP", "10")
+            cmd == "prev" -> MEDIA_SKIP_JS.replace("ACTION", "previoustrack").replace("SELECTOR", PREV_BUTTONS).replace("STEP", "-10")
+            cmd.startsWith("seek:") -> cmd.substringAfter(':').toLongOrNull()?.let { ms ->
+                val sec = ms / 1000.0
+                "(function(){if(window.__shunnoMediaAction&&window.__shunnoMediaAction('seekto',{seekTime:$sec}))return;$MEDIA_MAIN if(v)v.currentTime=$sec;})()"
+            } ?: return@post
             else -> "document.querySelectorAll('video,audio').forEach(m=>m.pause())"
         }
         t.webView?.evaluateJavascript(js, null)
-        if (cmd == "stop") stopMedia()
+        if (cmd == "stop") stopMedia() else ui.postDelayed({ refreshMediaDetails(t) }, 800)
+    }
+
+    private var mediaArtUrl: String? = null
+    private var mediaArt: android.graphics.Bitmap? = null
+
+    /**
+     * Title, artist, artwork, length and position for the notification, from the page's media
+     * session and its media element. Artwork is fetched like a download (public addresses only,
+     * 2 MB at most) and kept while the address stays the same. Nothing is fetched for private tabs.
+     */
+    private fun refreshMediaDetails(t: PageTab) {
+        if (t !== mediaTab) return
+        t.webView?.evaluateJavascript(MEDIA_INFO_JS) { raw ->
+            val o = runCatching { JSONObject(JSONArray("[$raw]").getString(0)) }.getOrNull() ?: return@evaluateJavascript
+            val title = if (t.incognito) "Private tab" else o.optString("title")
+            val artist = if (t.incognito) "" else o.optString("artist")
+            val dur = (o.optDouble("dur", 0.0) * 1000).toLong().takeIf { it in 1..(24L * 3600_000) } ?: 0L
+            val pos = (o.optDouble("pos", 0.0) * 1000).toLong()
+            val rate = o.optDouble("rate", 1.0).toFloat()
+            val artUrl = if (t.incognito) null else o.optString("art").takeIf { Hosts.isHttpUrl(it) && it.startsWith("https:") }
+            val push = { bmp: android.graphics.Bitmap? -> if (t === mediaTab) MediaService.details(this, this, title, artist, bmp, dur, pos, rate) }
+            if (artUrl == null) return@evaluateJavascript push(null)
+            if (artUrl == mediaArtUrl) return@evaluateJavascript push(mediaArt)
+            push(null)
+            app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val bmp = runCatching { fetchArtwork(artUrl) }.getOrNull()
+                ui.post {
+                    mediaArtUrl = artUrl
+                    mediaArt = bmp
+                    push(bmp)
+                }
+            }
+        }
+    }
+
+    private fun fetchArtwork(start: String): android.graphics.Bitmap? {
+        var url = start
+        repeat(4) {
+            if (!Hosts.mayConnect(url, null)) return null
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            try {
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 10_000
+                c.readTimeout = 15_000
+                val code = c.responseCode
+                if (code in 300..399) {
+                    url = java.net.URI(url).resolve(c.getHeaderField("Location") ?: return null).toString()
+                    return@repeat
+                }
+                if (code != 200) return null
+                val out = java.io.ByteArrayOutputStream()
+                c.inputStream.use { input ->
+                    val buf = ByteArray(32 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        if (out.size() > 2 * 1024 * 1024) return null
+                    }
+                }
+                val bytes = out.toByteArray()
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+                return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+            } finally {
+                c.disconnect()
+            }
+        }
+        return null
     }
 
     private fun stopMedia() {
@@ -1876,18 +1957,24 @@ open class MainActivity : Activity() {
             cmd == "DUPLICATE_TAB" -> t?.let { src -> newTab(src.url, src.incognito, active + 1).group = src.group }
             cmd.startsWith("SET_SEARCH_ENGINE:") -> arg(cmd).toIntOrNull()?.takeIf { it in g.searchEngines.indices }?.let { g.activeSearchEngine = it; app.store.saveGlobal() }
             cmd.startsWith("ADD_SEARCH_ENGINE:") -> arg(cmd).split('|', limit = 2).takeIf { it.size == 2 }?.let { (n, u) ->
-                var q = u.trim()
-                if (!q.contains("%s")) q += "%s"
-                // Same rule as core SearchEngine: https only, a real host, exactly one %s outside it.
-                val valid = io.github.asanaim.shunno.core.SearchEngine.validateCustomTemplate(q)
-                if (SearchEngineEntry.isBlocked(q)) menuNote = "Bing is not available in Shunno."
-                else if (valid == null) menuNote = "A search engine address must start with https:// and contain %s once, after the site name."
-                else if (n.isNotBlank()) {
-                    q = valid
-                    g.searchEngines.add(SearchEngineEntry(n.trim().take(40), q))
-                    g.activeSearchEngine = g.searchEngines.size - 1
-                    app.store.saveGlobal()
+                // The result is shown as a toast: the menu note sits at the top of the menu, out of
+                // sight of the Search Engines form, so a refused address looked like nothing happened.
+                val name = n.trim().take(40)
+                val q = SearchEngineEntry.normalizeTemplate(u)
+                val message = when {
+                    name.isEmpty() -> "Give the search engine a name."
+                    q == null -> "Put %s where the search words go, for example https://duckduckgo.com/?q=%s"
+                    SearchEngineEntry.isBlocked(q) -> "Bing is not available in Shunno."
+                    g.searchEngines.any { it.queryUrl == q } -> "That search engine is already in the list."
+                    else -> {
+                        g.searchEngines.add(SearchEngineEntry(name, q))
+                        g.activeSearchEngine = g.searchEngines.size - 1
+                        app.store.saveGlobal()
+                        evalChrome("(function(){var a=document.getElementById('new-se-name'),b=document.getElementById('new-se-url');if(a)a.value='';if(b)b.value='';})()")
+                        "Added $name and made it the search engine."
+                    }
                 }
+                toast(message)
             }
             cmd.startsWith("DEL_SEARCH_ENGINE:") -> arg(cmd).toIntOrNull()?.let { i ->
                 if (g.searchEngines.size > 1 && i in g.searchEngines.indices) {
@@ -2658,6 +2745,8 @@ open class MainActivity : Activity() {
         inPip = isInPictureInPictureMode
         chrome.visibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
         val t = activeTab
+        // YouTube is told the page stays visible and focused while in PiP (it paused on focus loss).
+        t?.webView?.evaluateJavascript("window.__shunnoSetPip&&window.__shunnoSetPip($isInPictureInPictureMode)", null)
         if (isInPictureInPictureMode) {
             if (customView == null) t?.webView?.evaluateJavascript(PIP_ON_JS, null)
             // Sites (YouTube) may pause when the player is resized into the PiP window: a video that
@@ -3105,8 +3194,26 @@ open class MainActivity : Activity() {
 
         const val PIP_TOGGLE = "io.github.asanaim.shunno.PIP_TOGGLE"
         private const val PIP_MAIN = "var vs=[].slice.call(document.querySelectorAll('video'));vs.sort(function(a,b){var pa=a.paused?0:1,pb=b.paused?0:1;if(pa!==pb)return pb-pa;var ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();return rb.width*rb.height-ra.width*ra.height;});var v=vs[0];"
-        private const val PIP_TOGGLE_JS = "(function(){$PIP_MAIN if(!v)return;if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}else v.pause();})()"
-        private const val PIP_RESUME_JS = "(function(){$PIP_MAIN if(v&&v.paused&&!v.ended){var p=v.play();if(p&&p.catch)p.catch(function(){});}})()"
+        /**
+         * Play, and for 3 s play again (twice at most) if the page pauses it by itself: a pause right
+         * after Play in PiP is the site's, the user's own pause goes through the toggle (which ends this).
+         */
+        private const val PIP_KEEP = "var k=0,t0=Date.now();if(v.__shunnoKeep)v.removeEventListener('pause',v.__shunnoKeep);" +
+            "v.__shunnoKeep=function(){if(Date.now()-t0<3000&&k<2&&!v.ended){k++;setTimeout(function(){var q=v.play();if(q&&q.catch)q.catch(function(){});},150);}};" +
+            "v.addEventListener('pause',v.__shunnoKeep);setTimeout(function(){if(v.__shunnoKeep){v.removeEventListener('pause',v.__shunnoKeep);v.__shunnoKeep=null;}},3100);"
+        private const val PIP_PLAY = "var p=v.play();if(p&&p.catch)p.catch(function(){});$PIP_KEEP"
+        private const val PIP_TOGGLE_JS = "(function(){$PIP_MAIN if(!v)return;if(v.paused){$PIP_PLAY}else{if(v.__shunnoKeep){v.removeEventListener('pause',v.__shunnoKeep);v.__shunnoKeep=null;}v.pause();}})()"
+        private const val PIP_RESUME_JS = "(function(){$PIP_MAIN if(v&&v.paused&&!v.ended){$PIP_PLAY}})()"
+
+        private const val MEDIA_MAIN = "var ms=[].slice.call(document.querySelectorAll('video,audio'));var v=ms.filter(function(x){return !x.paused;})[0]||ms.filter(function(x){return x.currentTime>0;})[0]||ms[0];"
+        /** The page's previous or next handler, else the site's button (YouTube), else 10 s back or forward. */
+        private const val MEDIA_SKIP_JS = "(function(){if(window.__shunnoMediaAction&&window.__shunnoMediaAction('ACTION'))return;" +
+            "var b=document.querySelector('SELECTOR');if(b){b.click();return;}$MEDIA_MAIN if(v)v.currentTime=Math.max(0,Math.min((v.duration||1e9),v.currentTime+(STEP)));})()"
+        private const val NEXT_BUTTONS = ".ytp-next-button, button.player-control-next, .player-controls-middle-core-buttons button[aria-label*=\\\"Next\\\"]"
+        private const val PREV_BUTTONS = ".ytp-prev-button, button.player-control-previous, .player-controls-middle-core-buttons button[aria-label*=\\\"Previous\\\"]"
+        private const val MEDIA_INFO_JS = "(function(){$MEDIA_MAIN var m=navigator.mediaSession&&navigator.mediaSession.metadata;var art='';" +
+            "if(m&&m.artwork&&m.artwork.length){var best=m.artwork[0];m.artwork.forEach(function(a){var s=parseInt(String(a.sizes||'0').split('x')[0])||0,bs=parseInt(String(best.sizes||'0').split('x')[0])||0;if(s>bs)best=a;});art=best.src||'';}" +
+            "return JSON.stringify({title:m&&m.title||document.title||'',artist:m&&m.artist||'',art:art,dur:v&&isFinite(v.duration)?v.duration:0,pos:v?v.currentTime:0,rate:v?v.playbackRate:1});})()"
         private const val PIP_OFF_JS = "(function(){var s=document.getElementById('__shunno_pip_css');if(s)s.remove();" +
             "document.querySelectorAll('.__shunno_pip_v,.__shunno_pip_anc').forEach(function(e){e.classList.remove('__shunno_pip_v','__shunno_pip_anc');});})()"
 

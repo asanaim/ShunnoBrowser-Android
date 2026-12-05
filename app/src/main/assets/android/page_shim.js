@@ -145,17 +145,60 @@
     });
   }
 
-  // 6. Background play on YouTube, as Brave does: the page must never learn it is hidden or unfocused.
-  if ('__SHUNNO_BG__' === 'true' && /(^|\.)youtube\.com$/.test(location.hostname)) {
-    try {
-      Object.defineProperty(document, 'webkitHidden', { get: function () { return false; }, configurable: true });
-      Object.defineProperty(document, 'webkitVisibilityState', { get: function () { return 'visible'; }, configurable: true });
-      document.hasFocus = function () { return true; };
-      ['webkitvisibilitychange', 'pagehide', 'freeze'].forEach(function (ev) {
-        window.addEventListener(ev, function (e) { e.stopImmediatePropagation(); }, true);
-        document.addEventListener(ev, function (e) { e.stopImmediatePropagation(); }, true);
+  // Media session handlers the page registers (previous, next, seek), so the notification's
+  // buttons can call them; WebView does not connect them to Android itself.
+  try {
+    if (window.MediaSession && MediaSession.prototype.setActionHandler) {
+      var mediaHandlers = {};
+      var setHandler = MediaSession.prototype.setActionHandler;
+      MediaSession.prototype.setActionHandler = function (action, handler) {
+        try { mediaHandlers[String(action)] = handler; } catch (e) {}
+        return setHandler.call(this, action, handler);
+      };
+      Object.defineProperty(window, '__shunnoMediaAction', {
+        value: function (action, details) {
+          var h = mediaHandlers[action];
+          if (typeof h !== 'function') return false;
+          try { h(Object.assign({ action: action }, details || {})); return true; } catch (e) { return false; }
+        },
+        writable: false, configurable: false, enumerable: false
       });
-      window.addEventListener('blur', function (e) { if (e.target === window) e.stopImmediatePropagation(); }, true);
+    }
+  } catch (e) {}
+
+  // 6. Background play on YouTube, as Brave does: the page must never learn it is hidden or unfocused.
+  //    Also while the tab is in Picture-in-Picture (whatever the Background Play setting): YouTube
+  //    pauses when the window loses focus, which it does in PiP, so play stopped right after Play.
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    try {
+      var bgAlways = '__SHUNNO_BG__' === 'true';
+      var pipNow = false;
+      var masked = function () { return bgAlways || pipNow; };
+      var proto = Document.prototype;
+      var realHidden = Object.getOwnPropertyDescriptor(proto, 'hidden');
+      var realState = Object.getOwnPropertyDescriptor(proto, 'visibilityState');
+      var realFocus = proto.hasFocus;
+      if (bgAlways) {
+        Object.defineProperty(document, 'webkitHidden', { get: function () { return false; }, configurable: true });
+        Object.defineProperty(document, 'webkitVisibilityState', { get: function () { return 'visible'; }, configurable: true });
+      }
+      // The standard properties are masked only in PiP (background play keeps Windows behaviour).
+      if (realHidden && realHidden.get) Object.defineProperty(document, 'hidden', { get: function () { return pipNow ? false : realHidden.get.call(document); }, configurable: true });
+      if (realState && realState.get) Object.defineProperty(document, 'visibilityState', { get: function () { return pipNow ? 'visible' : realState.get.call(document); }, configurable: true });
+      document.hasFocus = function () { return masked() ? true : realFocus.call(document); };
+      ['webkitvisibilitychange', 'pagehide', 'freeze'].forEach(function (ev) {
+        var stop = function (e) { if (masked()) e.stopImmediatePropagation(); };
+        window.addEventListener(ev, stop, true);
+        document.addEventListener(ev, stop, true);
+      });
+      var stopPip = function (e) { if (pipNow) e.stopImmediatePropagation(); };
+      window.addEventListener('visibilitychange', stopPip, true);
+      document.addEventListener('visibilitychange', stopPip, true);
+      window.addEventListener('blur', function (e) { if (masked() && e.target === window) e.stopImmediatePropagation(); }, true);
+      Object.defineProperty(window, '__shunnoSetPip', {
+        value: function (on) { pipNow = !!on; },
+        writable: false, configurable: false, enumerable: false
+      });
     } catch (e) {}
   }
 
