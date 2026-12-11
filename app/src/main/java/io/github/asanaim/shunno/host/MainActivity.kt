@@ -399,6 +399,7 @@ open class MainActivity : Activity() {
         }
         WebViewCompat.addDocumentStartJavaScript(c, assetText("android/adapter.js"), setOf(CHROME_ORIGIN))
         WebViewCompat.addDocumentStartJavaScript(c, assetText("android/tabgrid.js"), setOf(CHROME_ORIGIN))
+        WebViewCompat.addDocumentStartJavaScript(c, assetText("android/toolbar.js"), setOf(CHROME_ORIGIN))
         WebViewCompat.addDocumentStartJavaScript(c, assetText("android/menu.js"), setOf(CHROME_ORIGIN))
         WebViewCompat.addWebMessageListener(c, "shunnoUi", setOf(CHROME_ORIGIN)) { _, message, origin, isMainFrame, _ ->
             if (isMainFrame && origin.toString() == CHROME_ORIGIN) message.data?.let(::onChromeMessage)
@@ -609,6 +610,7 @@ open class MainActivity : Activity() {
             .put("has_closed_tabs", closedTabs.isNotEmpty()).put("find_current", findCurrent).put("find_total", findTotal)
             .put("tabs", JSONArray().apply { tabs.forEach { put(it.summary()) } })
             .put("active_tab", active).put("split_tab", splitTab ?: JSONObject.NULL)
+            .put("can_go_back", t?.webView?.canGoBack() == true).put("can_go_forward", t?.webView?.canGoForward() == true)
             .put("active_url", url).put("active_host", host).put("active_zoom", t?.zoom ?: 1.0).put("active_reader", t?.readerActive == true)
             .put("site_data_cleared", siteDataCleared).put("site", site.json()).put("global", g.json())
             .put("blocked_count", blockedCount).put("streams", JSONArray(streams))

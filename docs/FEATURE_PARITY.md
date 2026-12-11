@@ -9,7 +9,7 @@ Windows behaviour is reproduced. **Adapted** means Android needs a different mec
 
 | Feature | Status | Android |
 | :--- | :--- | :--- |
-| Tab strip, Chrome style widths, drag to reorder, close, New Tab, private tab buttons | Same | Windows UI |
+| Tab strip, Chrome style widths, drag to reorder, close, New Tab, private tab buttons | Different | No tab strip on Android (Safari): Tabs button and tab overview; swipe along the address bar to switch tabs (`android/toolbar.js`). No drag to reorder |
 | Pin, duplicate, reopen closed (15), tab search, recently closed list | Same | |
 | Tab overview (grid of tab cards) | Android only | Safari style grid with thumbnails, swipe to close, search, Private / Tabs switch (`android/tabgrid.js`) |
 | Tab groups: new, add, ungroup, rename, colour, collapse, close | Same | |

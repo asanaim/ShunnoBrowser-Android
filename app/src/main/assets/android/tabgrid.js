@@ -1,6 +1,6 @@
 // Android tab overview: a full screen grid of tab cards in the style of Safari on iPhone.
 // Loaded after adapter.js on the toolbar page (windows/chrome.html, used unchanged). Opened by the
-// tab count button at the end of the tab strip and by the Shunno emblem at its start.
+// Tabs button in the toolbar (toolbar.js removes the tab strip at every width).
 //
 // - Cards: page thumbnail (sent by the host), icon and title under the card, a close button on the
 //   card, a ring around the current tab. Pinned, sleeping and sound badges; the sound badge mutes.

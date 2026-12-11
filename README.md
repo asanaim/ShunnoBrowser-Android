@@ -36,8 +36,10 @@ Running `scripts/sync-windows-ui.py /path/to/ShunnoBrowser` copies a newer Windo
 Every Windows v2.48.0 feature is listed with its Android status in
 [`docs/FEATURE_PARITY.md`](docs/FEATURE_PARITY.md). In short:
 
-- **Tabs:** Chrome style tab strip, pinning, groups, private tabs on an isolated profile, sleeping
-  tabs, split view, tab search, recently closed, command palette, multiple windows.
+- **Tabs:** managed as in Safari: no tab strip; a Tabs button opens the tab overview, and a swipe
+  along the address bar moves to the next or previous tab (past the last one a new tab opens).
+  Pinning, groups, private tabs on an isolated profile, sleeping tabs, split view, tab search,
+  recently closed, command palette, multiple windows.
 - **Privacy:** network ad and tracker blocking (EasyList, EasyPrivacy and nine more lists, My
   Filters, element picker, generic and site specific element hiding), YouTube ad cleaning,
   SponsorBlock, cookie banner rejection, fingerprint shield, HTTPS-Only, tracking parameter
@@ -61,7 +63,7 @@ Every Windows v2.48.0 feature is listed with its Android status in
   or the page download pill opens the list; HLS streams download 6 segments at a time
   and are saved as MP4. Vimeo is read from its player (DRM protected videos excluded).
 - **Address bar position:** top (default) or bottom, set in Controls, 📍 Address bar. In bottom
-  mode the toolbar and tab strip sit at the bottom and every popover opens upward from its
+  mode the toolbar sits at the bottom and every popover opens upward from its
   button.
 - **Background play:** a playing tab keeps playing when you switch tabs, leave the app or lock
   the screen, with lock screen and notification controls.

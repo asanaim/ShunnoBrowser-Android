@@ -19,10 +19,11 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   await page.addInitScript(() => { window.shunnoUi = { postMessage: m => window.__androidHost(m) }; });
   await page.addInitScript({ path: path.join(assets, 'android/adapter.js') });
   await page.addInitScript({ path: path.join(assets, 'android/tabgrid.js') });
+  await page.addInitScript({ path: path.join(assets, 'android/toolbar.js') });
   await page.addInitScript({ path: path.join(assets, 'android/menu.js') });
   await page.goto('file://' + path.join(assets, 'windows/chrome.html'));
   await page.addScriptTag({ path: path.join(__dirname, 'state.js') });
-  await page.evaluate(s => window.renderChromeState(Object.assign(makeState(), s || {})), state);
+  await page.evaluate(s => { window.__gridState = s || {}; window.renderChromeState(Object.assign(makeState(), s || {})); }, state);
   await page.waitForTimeout(300);
   return { page, errors, sent };
 }
@@ -48,10 +49,36 @@ async function tabGridChecks(browser, dark) {
   const tag = dark ? 'dark' : 'light';
   const G = await toolbar(browser, 412, 915, dark, true, gridState());
   const p = G.page;
-  // Safari on iPhone: no tab strip; the toolbar's tabs button opens the overview.
+  // Safari: no tab strip; the round Tabs button at the toolbar's end opens the overview.
   const btn = await p.evaluate(() => { const b = document.getElementById('android-tabs-tb'); return b ? { title: b.title, shown: b.offsetParent !== null,
-    strip: getComputedStyle(document.getElementById('tab-bar')).display, beforeMore: b.nextElementSibling && b.nextElementSibling.id === 'btn-controls' } : null; });
-  check(`tab grid ${tag}: phone has no tab strip; toolbar tabs button before More, 6 tabs`, btn && btn.shown && btn.strip === 'none' && btn.beforeMore && btn.title === '6 tabs', JSON.stringify(btn));
+    strip: getComputedStyle(document.getElementById('tab-bar')).display, last: !b.nextElementSibling } : null; });
+  check(`tab grid ${tag}: no tab strip; round Tabs button last in the toolbar, 6 tabs`, btn && btn.shown && btn.strip === 'none' && btn.last && btn.title === '6 tabs', JSON.stringify(btn));
+  // Swipe along the address pill (Safari): left = next tab of the same kind, past the last = new tab;
+  // right = previous; the first tab does not move.
+  const swipe = async (dx) => {
+    const r = await p.evaluate(() => { const c = document.querySelector('.firefox-capsule').getBoundingClientRect(); return { x: c.left + c.width / 2, y: c.top + c.height / 2 }; });
+    await p.evaluate(({ x, y, dx }) => {
+      const c = document.querySelector('.firefox-capsule'), t = document.getElementById('atb-host') || c;
+      const ev = (type, cx) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: cx, clientY: y, isPrimary: true }));
+      ev('pointerdown', x); for (let i = 1; i <= 6; i++) ev('pointermove', x + dx * i / 6); ev('pointerup', x + dx);
+    }, { x: r.x, y: r.y, dx });
+    await p.waitForTimeout(80);
+  };
+  G.sent.length = 0;
+  await swipe(-160);
+  await swipe(150);
+  await swipe(-20);
+  check(`tab grid ${tag}: swipe left on the address pill switches to the next tab, right to the previous, a short drag does nothing`,
+    JSON.stringify(G.sent.filter(m => /^(SWITCH_TAB|NEW_)/.test(m))) === '["SWITCH_TAB:2","SWITCH_TAB:0"]', JSON.stringify(G.sent));
+  const nb = await p.evaluate(() => { const T = window.__androidToolbar, base = Object.assign(makeState(), window.__gridState);
+    const at = i => Object.assign({}, base, { active_tab: i });
+    return { lastNext: T.neighbour(at(4), 1), firstPrev: T.neighbour(at(0), -1), privNext: T.neighbour(at(5), 1), privPrev: T.neighbour(at(5), -1), skipPriv: T.neighbour(at(4), 1) }; });
+  check(`tab grid ${tag}: swipes stay among tabs of the same kind (private or not)`, nb.lastNext === -1 && nb.firstPrev === -1 && nb.privNext === -1 && nb.privPrev === -1, JSON.stringify(nb));
+  await p.evaluate(() => window.renderChromeState(Object.assign(makeState(), window.__gridState, { active_tab: 4, active_url: 'shunno://newtab' })));
+  G.sent.length = 0;
+  await swipe(-160);
+  check(`tab grid ${tag}: swipe left on the last tab opens a new tab`, G.sent.includes('NEW_TAB') && !G.sent.some(m => m.startsWith('SWITCH_TAB')), JSON.stringify(G.sent));
+  await p.evaluate(() => window.renderChromeState(Object.assign(makeState(), window.__gridState)));
   G.sent.length = 0;
   await p.click('#android-tabs-tb');
   await p.waitForTimeout(450);
@@ -173,14 +200,16 @@ async function tabGridChecks(browser, dark) {
   await p.waitForTimeout(200);
   check(`tab grid ${tag}: New Tab from the menu sends NEW_TAB and releases the window`, G.sent.includes('NEW_TAB') && G.sent.includes('SHEET:0') && !(await p.$('#android-tabs-menu')), JSON.stringify(G.sent));
   await p.close();
-  // Safari on iPad: a wide window keeps the strip and its count button; no toolbar tabs button.
-  const W = await toolbar(browser, 820, 600, dark, true, gridState());
-  const wide = await W.page.evaluate(() => ({ strip: getComputedStyle(document.getElementById('tab-bar')).display, count: document.getElementById('android-tabs-btn').textContent.trim(),
-    tb: getComputedStyle(document.getElementById('android-tabs-tb')).display }));
-  check(`tab grid ${tag}: wide window keeps the tab strip with the count, no toolbar tabs button`, wide.strip !== 'none' && wide.count === '6' && wide.tb === 'none', JSON.stringify(wide));
-  await W.page.evaluate(() => document.getElementById('btn-tabsearch').click());
+  // A wide window (tablet, BlueStacks): no desktop tab strip either; the same toolbar and Tabs button.
+  const W = await toolbar(browser, 1280, 720, dark, true, gridState());
+  const wide = await W.page.evaluate(() => { const c = document.querySelector('.firefox-capsule').getBoundingClientRect();
+    return { strip: getComputedStyle(document.getElementById('tab-bar')).display, tb: getComputedStyle(document.getElementById('android-tabs-tb')).display, capW: Math.round(c.width),
+      centred: Math.abs((c.left + c.right) / 2 - innerWidth / 2) < 60 }; });
+  check(`tab grid ${tag}: wide window has no tab strip, the Tabs button, a centred address pill`, wide.strip === 'none' && wide.tb !== 'none' && wide.capW <= 720 && wide.centred, JSON.stringify(wide));
+  await W.page.screenshot({ path: path.join(out, `wide-${tag}-toolbar.png`) });
+  await W.page.click('#android-tabs-tb');
   await W.page.waitForTimeout(350);
-  check(`tab grid ${tag}: wide window: the Shunno emblem opens the grid`, W.sent.includes('TAB_GRID:1'), JSON.stringify(W.sent));
+  check(`tab grid ${tag}: wide window: the Tabs button opens the grid`, W.sent.includes('TAB_GRID:1'), JSON.stringify(W.sent));
   await W.page.close();
   check(`tab grid ${tag}: no script errors`, G.errors.length === 0 && W.errors.length === 0, G.errors.concat(W.errors).join(' | '));
   return;
@@ -211,15 +240,26 @@ async function tabGridChecks(browser, dark) {
   sent.length = 0;
   await page.click('#btn-controls');
   await page.waitForTimeout(400);
-  check('Settings and more opens the Controls drawer', sent.includes('DRAWER_OPEN:controls'), JSON.stringify(sent));
+  check('the menu button in the address pill opens the menu', sent.includes('DRAWER_OPEN:controls'), JSON.stringify(sent));
   check('Windows folder path is replaced in UI text', await page.evaluate(() => !document.body.innerText.includes('LOCALAPPDATA')));
   await page.screenshot({ path: path.join(out, 'phone-light-controls.png') });
-  // The "…" menu is Safari's page menu: one list with icons, groups and submenus.
+  // The page menu: Shunno's layout (site card, action tiles, grouped lists), not a copy of Safari's list.
   const rowsOf = pg => page.evaluate(pg => [...document.querySelectorAll(`#amenu .am-page[data-page="${pg}"] .am-row .am-l`)].map(e => e.textContent), pg);
   const mainRows = await rowsOf('main');
-  check('menu main list in Safari order', JSON.stringify(mainRows) === JSON.stringify(['Share', 'Add to Bookmarks', 'Bookmarks and History', 'Find on Page', 'Page Zoom', 'Show Reader', 'Request Desktop Website', 'Tab Actions', 'Privacy and Security', 'Settings', 'Hide Toolbar']), JSON.stringify(mainRows));
+  check('menu main lists: Zoom, Desktop Site; Downloads, Bookmarks and History, Full Screen; Tabs and Windows, Privacy and Security, Settings', JSON.stringify(mainRows) === JSON.stringify(['Page Zoom', 'Desktop Site', 'Downloads', 'Bookmarks and History', 'Full Screen', 'Tabs and Windows', 'Privacy and Security', 'Settings']), JSON.stringify(mainRows));
+  const top = await page.evaluate(() => ({ tiles: [...document.querySelectorAll('#amenu .am-tile .am-l')].map(e => e.textContent), site: document.querySelector('#am-site .nm').textContent,
+    blocked: document.querySelector('#am-site .sb').textContent, siteShown: document.getElementById('am-site').offsetParent !== null,
+    oneRow: new Set([...document.querySelectorAll('#amenu .am-tile')].map(t => Math.round(t.getBoundingClientRect().top))).size === 1 }));
+  check('menu top: this site (name, blocked count), then Share, Bookmark, Find, Reader tiles in one row', top.siteShown && top.site && /blocked|off/.test(top.blocked) && JSON.stringify(top.tiles) === '["Share","Bookmark","Find","Reader"]' && top.oneRow, JSON.stringify(top));
+  sent.length = 0;
+  await page.evaluate(() => document.getElementById('am-desktop').click());
+  check('Desktop Site switch sends TOGGLE_SITE:mobile_ua and keeps the menu open', sent.includes('TOGGLE_SITE:mobile_ua') && await page.evaluate(() => activeDrawer === 'controls'), JSON.stringify(sent));
+  await page.evaluate(() => document.getElementById('am-site').click());
+  check('the site card opens Privacy and Security', await page.evaluate(() => document.querySelector('#amenu .am-page.on').dataset.page === 'privacy'));
+  await page.evaluate(() => window.__androidMenu('main'));
+  await page.waitForTimeout(300); // the page slide-in animation
   const mfit = await page.evaluate(() => { const s = document.getElementById('floating-sheet').getBoundingClientRect(); const rows = [...document.querySelectorAll('#amenu .am-page.on .am-row')];
-    return { fit: rows.every(r => { const b = r.getBoundingClientRect(); return b.left >= s.left && b.right <= s.right + 1; }), tall: rows.every(r => r.getBoundingClientRect().height >= 44), grid: [...document.querySelectorAll('#panel-controls > .card')].filter(c => c.offsetParent !== null).length,
+    return { bad: rows.filter(r => { const b = r.getBoundingClientRect(); return !(b.left >= s.left && b.right <= s.right + 1); }).map(r => r.textContent + Math.round(r.getBoundingClientRect().right) + '/' + Math.round(s.right)), fit: rows.every(r => { const b = r.getBoundingClientRect(); return b.left >= s.left && b.right <= s.right + 1; }), tall: rows.every(r => r.getBoundingClientRect().height >= 44), grid: [...document.querySelectorAll('#panel-controls > .card')].filter(c => c.offsetParent !== null).length,
       zoom: document.querySelector('#am-zoom-row .pct').textContent };
   });
   check('menu rows fit the sheet at touch height; the old button grid is gone; zoom shows 100%', mfit.fit && mfit.tall && mfit.grid === 0 && mfit.zoom === '100%', JSON.stringify(mfit));
@@ -228,7 +268,7 @@ async function tabGridChecks(browser, dark) {
   check('Page Zoom + sends ZOOM_IN and keeps the menu open', sent.includes('ZOOM_IN') && await page.evaluate(() => activeDrawer === 'controls'), JSON.stringify(sent));
   await page.evaluate(() => window.__androidMenu('tab'));
   const tabRows = await rowsOf('tab');
-  check('Tab Actions submenu', JSON.stringify(tabRows) === JSON.stringify(['New Tab', 'New Private Tab', 'New Window', 'Window Beside', 'Split View', 'Sleep Background Tabs', 'Playback Speed', 'Save Page Offline', 'Save as PDF', 'Command Palette']), JSON.stringify(tabRows));
+  check('Tabs and Windows submenu', JSON.stringify(tabRows) === JSON.stringify(['New Tab', 'New Private Tab', 'New Window', 'Window Beside', 'Reopen Closed Tab', 'Split View', 'Sleep Background Tabs', 'Playback Speed', 'Save Page Offline', 'Save as PDF', 'Command Palette']), JSON.stringify(tabRows));
   await page.evaluate(() => window.__androidMenu('privacy'));
   const priv = await page.evaluate(() => ({ rows: [...document.querySelectorAll('#amenu .am-page[data-page="privacy"] .am-row .am-l')].map(e => e.textContent),
     site: !!document.querySelector('#amenu .am-page[data-page="privacy"] #site-toggles-grid .toggle-tile') }));
@@ -260,8 +300,8 @@ async function tabGridChecks(browser, dark) {
   check('Back returns to the main list', await page.evaluate(() => document.querySelector('#amenu .am-page.on').dataset.page === 'main'));
   sent.length = 0;
   await page.evaluate(() => window.renderChromeState(Object.assign(makeState(), { active_reader_available: true })));
-  await page.evaluate(() => [...document.querySelectorAll('#amenu .am-row')].find(b => b.textContent.includes('Show Reader')).click());
-  check('Show Reader sends READER_MODE', sent.includes('READER_MODE'), JSON.stringify(sent));
+  await page.evaluate(() => document.getElementById('am-reader').click());
+  check('Reader tile sends READER_MODE', sent.includes('READER_MODE'), JSON.stringify(sent));
   await page.evaluate(() => { if (activeDrawer) closeDrawer(); });
   await page.waitForTimeout(300);
   await page.evaluate(() => { const s = makeState(); s.tabs[0].url = s.active_url = 'https://github.com/asanaim/ShunnoBrowser-Android/blob/main/app/src/main/java/io/github/asanaim/shunno/host/MainActivity.kt'; window.renderChromeState(s); });

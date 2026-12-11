@@ -1,6 +1,10 @@
-// Android "…" menu in the style of Safari's page menu (iOS 26): one clean list of rows with an icon
-// and a label, in groups, with submenus (Tab Actions, Privacy & Security, Settings) that slide in
-// with a Back button. Loaded after adapter.js and tabgrid.js on the toolbar page (windows/chrome.html,
+// Android page menu (the menu button in the address pill). Shunno's own layout, with ideas from
+// Safari and iOS Settings rather than a copy of Safari's list:
+//   - this site: name and how many ads and trackers were blocked, opens Privacy and Security;
+//   - four action tiles: Share, Bookmark, Find, Reader;
+//   - Zoom stepper and a Desktop Site switch;
+//   - grouped lists: Downloads, Bookmarks and History, Full Screen; then Tabs and Windows,
+//     Privacy and Security, Settings, which slide in with a Back button. Loaded after adapter.js and tabgrid.js on the toolbar page (windows/chrome.html,
 // used unchanged).
 //
 // The Windows Controls panel stays the source of truth: its cards and grids are moved (not copied)
@@ -21,12 +25,13 @@
     library: I('<path d="M3 5.5c3-1.5 6-1.5 9 0v14c-3-1.5-6-1.5-9 0z"/><path d="M21 5.5c-3-1.5-6-1.5-9 0v14c3-1.5 6-1.5 9 0z"/>'),
     find: I('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M14 3l5 5v3"/><circle cx="16.5" cy="16.5" r="3"/><path d="M18.7 18.7L21 21"/>'),
     zoom: I('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/>'),
-    reader: I('<path d="M4 6h16M4 10h16M4 14h10M4 18h12"/>'),
+    reader: I('<path d="M12 6.5C10 5 7 4.5 3 4.6v13c4-.1 7 .4 9 1.9 2-1.5 5-2 9-1.9v-13c-4-.1-7 .4-9 1.9z"/><path d="M12 6.5v13"/>'),
     desktop: I('<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>'),
     mobile: I('<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>'),
     tabs: I('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M10 14l4-4M11 10h3v3"/>'),
     privacy: I('<path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M12 3v18" /><path d="M12 6l5.5 2v3c0 3.6-2.3 6.4-5.5 7.7z" fill="currentColor" stroke="none"/>'),
     settings: I('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+    reopen: I('<path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/>'),
     hide: I('<path d="M4 4l6 6M4 4v5M4 4h5M20 20l-6-6M20 20v-5M20 20h-5"/>'),
     newtab: I('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.5v7M8.5 12h7"/>'),
     privtab: I('<path d="M3 11h18"/><path d="M6 11l2.5-6h7l2.5 6"/><circle cx="7.5" cy="16.5" r="3"/><circle cx="16.5" cy="16.5" r="3"/><path d="M10.5 16.3q1.5-1.2 3 0"/>'),
@@ -72,6 +77,32 @@
     '.am-head h3{margin:0;text-align:center;font-size:16px;font-weight:600}',
     '.am-head .am-back{display:flex;align-items:center;gap:4px;height:36px;padding:0 8px;border:0;background:transparent;color:var(--blue);font:inherit;font-size:16px;cursor:pointer}',
     '.am-head .am-back svg{width:9px;height:15px}',
+    // Site card, action tiles, inset groups (iOS Settings), switch.
+    '#amenu .am-page[data-page="main"] .am-grp{border-radius:14px;background:rgba(120,120,128,.09);padding:0;margin:8px 4px 0;overflow:hidden}',
+    '#amenu .am-page[data-page="main"] .am-grp + .am-grp{border-top:0;padding-top:0}',
+    '#amenu .am-page[data-page="main"] .am-grp .am-row{border-radius:0;min-height:46px}',
+    '#amenu .am-page[data-page="main"] .am-grp .am-row + .am-row{border-top:1px solid var(--border)}',
+    '.am-site{display:flex;align-items:center;gap:12px;width:calc(100% - 8px);margin:4px 4px 0;padding:10px 12px;border:0;border-radius:14px;',
+    '  background:rgba(120,120,128,.09);color:var(--text);font:inherit;text-align:left;cursor:pointer}',
+    '.am-site:active{background:rgba(120,120,128,.18)}',
+    '.am-site .ic{flex:0 0 auto;width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--blue);color:#fff}',
+    '.am-site .ic svg{width:20px;height:20px}',
+    '.am-site .tx{flex:1 1 auto;min-width:0}',
+    '.am-site .nm{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.am-site .sb{font-size:13px;color:var(--muted);margin-top:1px}',
+    '.am-site .am-chev{flex:0 0 auto;width:8px;height:14px;color:var(--muted)}',
+    '.am-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 4px 0}',
+    '.am-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:68px;padding:8px 2px;border:0;border-radius:14px;',
+    '  background:rgba(120,120,128,.09);color:var(--text);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    '.am-tile:active{background:rgba(120,120,128,.2)}',
+    '.am-tile svg{width:23px;height:23px}',
+    '.am-tile.on{color:var(--blue)}',
+    '.am-tile.on svg path{fill:currentColor}',
+    '.am-tile.dim{opacity:.4;pointer-events:none}',
+    '.am-sw{flex:0 0 auto;position:relative;width:51px;height:31px;border-radius:16px;background:rgba(120,120,128,.32);transition:background .2s}',
+    '.am-sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2);transition:transform .2s cubic-bezier(.32,.72,0,1)}',
+    '.am-sw.on{background:#34c759}',
+    '.am-sw.on::after{transform:translateX(20px)}',
     '.am-cap{margin:12px 14px 6px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}',
     // Windows cards inside the submenus: no card chrome, iOS list rows for the switches.
     '#amenu .card{background:transparent!important;border:0!important;box-shadow:none!important;padding:0 6px!important;margin:0!important}',
@@ -98,6 +129,16 @@
     b.innerHTML = (ICON[icon] || '') + '<span class="am-l"></span>' + (opts.value ? '<span class="am-v"></span>' : '') + (opts.sub ? ICON.chev : '');
     b.querySelector('.am-l').textContent = label;
     if (opts.id) b.id = opts.id;
+    b.onclick = function (e) { e.stopPropagation(); run(b); };
+    return b;
+  }
+  function tile(icon, label, run, id) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'am-tile';
+    b.id = id;
+    b.innerHTML = (ICON[icon] || '') + '<span class="am-l"></span>';
+    b.querySelector('.am-l').textContent = label;
     b.onclick = function (e) { e.stopPropagation(); run(b); };
     return b;
   }
@@ -156,35 +197,48 @@
     root.setAttribute('role', 'menu');
     panel.insertBefore(root, panel.firstChild);
 
-    // ---- Main list (Safari: Share, Bookmarks; Find, Zoom, Reader, Desktop; submenus; Hide Toolbar)
+    // ---- Main page
     var main = page('main');
+    var site = document.createElement('button');
+    site.type = 'button';
+    site.className = 'am-site';
+    site.id = 'am-site';
+    site.innerHTML = '<span class="ic">' + ICON.shield + '</span><span class="tx"><div class="nm"></div><div class="sb"></div></span>' + ICON.chev;
+    site.onclick = function (e) { e.stopPropagation(); go('privacy'); };
+    site.style.display = 'none';
+    main.appendChild(site);
+    var tiles = document.createElement('div');
+    tiles.className = 'am-tiles';
+    tiles.appendChild(tile('share', 'Share', function () { close(); msg('SHARE_PAGE'); }, 'am-share'));
+    tiles.appendChild(tile('bookmark', 'Bookmark', function () { close(); if (typeof bookmarkCurrentPage === 'function') bookmarkCurrentPage(); }, 'am-bm'));
+    tiles.appendChild(tile('find', 'Find', function () { close(); if (typeof window.__shunnoShortcut === 'function') window.__shunnoShortcut('find'); }, 'am-find'));
+    tiles.appendChild(tile('reader', 'Reader', function () { close(); msg('READER_MODE'); }, 'am-reader'));
+    main.appendChild(tiles);
+    var desk = row('desktop', 'Desktop Site', function () { msg('TOGGLE_SITE:mobile_ua'); }, { id: 'am-desktop' });
+    var sw = document.createElement('span');
+    sw.className = 'am-sw';
+    sw.setAttribute('role', 'switch');
+    desk.appendChild(sw);
+    main.appendChild(grp(zoomRow(), desk));
     main.appendChild(grp(
-      row('share', 'Share', function () { close(); msg('SHARE_PAGE'); }, { id: 'am-share' }),
-      row('bookmark', 'Add to Bookmarks', function () { close(); if (typeof bookmarkCurrentPage === 'function') bookmarkCurrentPage(); }, { id: 'am-bm' }),
-      row('library', 'Bookmarks and History', function () { if (typeof toggleDrawer === 'function') toggleDrawer('bookmarks'); })
+      row('save', 'Downloads', function () { if (typeof toggleDrawer === 'function') toggleDrawer('downloads'); }, { id: 'am-dl', value: true }),
+      row('library', 'Bookmarks and History', function () { if (typeof toggleDrawer === 'function') toggleDrawer('bookmarks'); }),
+      row('hide', 'Full Screen', function () { close(); msg('TOGGLE_FULLSCREEN'); })
     ));
     main.appendChild(grp(
-      row('find', 'Find on Page', function () { close(); if (typeof window.__shunnoShortcut === 'function') window.__shunnoShortcut('find'); }),
-      zoomRow(),
-      row('reader', 'Show Reader', function () { close(); msg('READER_MODE'); }, { id: 'am-reader' }),
-      row('desktop', 'Request Desktop Website', function () { close(); msg('TOGGLE_SITE:mobile_ua'); }, { id: 'am-desktop' })
-    ));
-    main.appendChild(grp(
-      row('tabs', 'Tab Actions', function () { go('tab'); }, { sub: true }),
+      row('tabs', 'Tabs and Windows', function () { go('tab'); }, { sub: true }),
       row('privacy', 'Privacy and Security', function () { go('privacy'); }, { sub: true }),
       row('settings', 'Settings', function () { go('settings'); }, { sub: true })
     ));
-    main.appendChild(grp(
-      row('hide', 'Hide Toolbar', function () { close(); msg('TOGGLE_FULLSCREEN'); })
-    ));
 
     // ---- Tab Actions
-    var tab = page('tab', 'Tab Actions');
+    var tab = page('tab', 'Tabs and Windows');
     tab.appendChild(grp(
       row('newtab', 'New Tab', function () { close(); msg('NEW_TAB'); }),
       row('privtab', 'New Private Tab', function () { close(); msg('NEW_INCOGNITO'); }),
       row('window', 'New Window', function () { close(); msg('NEW_WINDOW'); }),
-      row('beside', 'Window Beside', function () { close(); msg('LITTLE_OPEN'); })
+      row('beside', 'Window Beside', function () { close(); msg('LITTLE_OPEN'); }),
+      row('reopen', 'Reopen Closed Tab', function () { close(); msg('REOPEN_CLOSED_TAB'); }, { id: 'am-reopen' })
     ));
     tab.appendChild(grp(
       row('split', 'Split View', function () { close(); msg('TOGGLE_SPLIT_VIEW'); }),
@@ -234,19 +288,44 @@
     if (!root || !s) return;
     var z = document.querySelector('#am-zoom-row .pct');
     if (z) z.textContent = Math.round((s.active_zoom || 1) * 100) + '%';
-    var http = /^https?:/i.test(s.active_url || '');
-    ['am-share', 'am-bm', 'am-desktop', 'am-zoom-row'].forEach(function (id) { var e = document.getElementById(id); if (e) e.classList.toggle('dim', !http); });
+    var url = s.active_url || '';
+    var http = /^https?:/i.test(url);
+    ['am-share', 'am-bm', 'am-find', 'am-desktop', 'am-zoom-row'].forEach(function (id) { var e = document.getElementById(id); if (e) e.classList.toggle('dim', !http); });
+    var site = document.getElementById('am-site');
+    if (site) {
+      var name = s.active_host || '';
+      if (!name) { try { name = new URL(url).hostname; } catch (e) { name = ''; } }
+      site.style.display = http && name ? '' : 'none';
+      site.querySelector('.nm').textContent = name.replace(/^www\./, '');
+      var n = s.blocked_count | 0;
+      var on = !s.site || s.site.adblock !== false;
+      site.querySelector('.sb').textContent = !on ? 'Ad blocking is off for this site'
+        : n === 1 ? '1 ad or tracker blocked' : n ? n + ' ads and trackers blocked' : 'No ads or trackers blocked';
+    }
+    var bm = document.getElementById('am-bm');
+    if (bm) {
+      var marked = !!url && (s.bookmarks || []).some(function (b) { return b.url === url; });
+      bm.classList.toggle('on', marked);
+      bm.querySelector('.am-l').textContent = marked ? 'Bookmarked' : 'Bookmark';
+    }
     var r = document.getElementById('am-reader');
     if (r) {
       r.classList.toggle('dim', !s.active_reader_available && !s.active_reader);
-      r.querySelector('.am-l').textContent = s.active_reader ? 'Hide Reader' : 'Show Reader';
+      r.classList.toggle('on', !!s.active_reader);
     }
-    var d = document.getElementById('am-desktop');
-    if (d && s.site) {
-      var mobile = s.site.mobile_ua !== false;
-      d.querySelector('.am-l').textContent = mobile ? 'Request Desktop Website' : 'Request Mobile Website';
-      d.firstChild.outerHTML = mobile ? ICON.desktop : ICON.mobile;
+    var sw = document.querySelector('#am-desktop .am-sw');
+    if (sw && s.site) {
+      var desktop = s.site.mobile_ua === false;
+      sw.classList.toggle('on', desktop);
+      sw.setAttribute('aria-checked', desktop ? 'true' : 'false');
     }
+    var dl = document.querySelector('#am-dl .am-v');
+    if (dl) {
+      var run = (s.downloads || []).filter(function (d) { return d.status === 'DOWNLOADING' || d.status === 'QUEUED' || d.status === 'MUXING'; }).length;
+      dl.textContent = run ? run + ' running' : '';
+    }
+    var ro = document.getElementById('am-reopen');
+    if (ro) ro.classList.toggle('dim', s.has_closed_tabs === false);
     var sp = document.querySelector('#am-speed .am-v'), sb = document.getElementById('menu-speed-btn');
     if (sp && sb) sp.textContent = sb.textContent.replace(/[^0-9.×x]/g, '') || '1.0×';
   }

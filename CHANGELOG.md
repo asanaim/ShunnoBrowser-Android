@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.6 (2026-12-11)
+
+### Changed
+- Toolbar after Safari's compact tab bar: a round Back button, one address pill (menu button on the
+  left, the site name in the middle, Reload on the right) and a round Tabs button. Forward appears
+  only when the page can go forward; Downloads only while downloads run. A private tab turns the
+  pill dark. Bookmark and Bookmarks and History moved into the menu.
+- No tab strip at any width (tablets and BlueStacks included). Swipe left along the address pill for
+  the next tab (past the last one a new tab opens), right for the previous one; swipes stay among
+  private or normal tabs.
+- Menu redesigned in Shunno's own layout instead of a copy of Safari's list: this site (name and
+  blocked ads and trackers, opens Privacy and Security), four tiles (Share, Bookmark, Find, Reader),
+  Page Zoom and a Desktop Site switch, then Downloads, Bookmarks and History, Full Screen, and
+  Tabs and Windows (now with Reopen Closed Tab), Privacy and Security, Settings.
+- The host state carries can_go_back and can_go_forward.
+
 ## 1.1.5 (2026-12-11)
 
 ### Changed
