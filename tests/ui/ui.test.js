@@ -34,6 +34,13 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   check('adapter provides window.ipc (CHROME_H reaches the host)', sent.some(m => m.startsWith('CHROME_H:')), JSON.stringify(sent));
   const hidden = await page.evaluate(() => [...document.querySelectorAll('.win-btn, #import-card, [onclick*="INSTALL_FFMPEG"], [onclick*="EXT_ADD"]')].every(e => getComputedStyle(e).display === 'none'));
   check('desktop only controls hidden on Android', hidden);
+  const pipUi = await page.evaluate(() => {
+    const btn = document.querySelector('[onclick*="TRIGGER_PIP"]');
+    const sw = document.querySelector('#global-toggles-grid [onclick*="TOGGLE_GLOBAL:auto_pip\'"]');
+    const tile = sw && sw.closest('.toggle-tile');
+    return { btn: !!btn && getComputedStyle(btn).display === 'none', tile: !!tile && getComputedStyle(tile).display === 'none' };
+  });
+  check('no Picture-in-Picture on Android: menu PiP button and Auto-PiP setting hidden', pipUi.btn && pipUi.tile, JSON.stringify(pipUi));
   check('window.ipc cannot be replaced by later script', await page.evaluate(() => { try { window.ipc = null; } catch (e) {} return !!window.ipc && typeof window.ipc.postMessage === 'function'; }));
   await page.screenshot({ path: path.join(out, 'phone-light-toolbar.png') });
   check('phone layout uses the device width (viewport)', await page.evaluate(() => window.innerWidth === 412), String(await page.evaluate(() => window.innerWidth)));
@@ -358,51 +365,33 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   await p2.touchscreen.tap(20, 20);
   await p2.waitForTimeout(300);
   check('tap elsewhere sends no synthetic hover', await p2.evaluate(() => window.__moves) === 0);
-  // Picture-in-Picture: the shim's version wins over the Windows one (web PiP API does not exist in WebView).
-  got.length = 0;
-  await p2.evaluate(() => window.__shunnoTogglePiP());
-  await p2.waitForTimeout(200);
-  check('PiP button asks the host for Android PiP', got.includes(token + '|PIP_REQ:video'), JSON.stringify(got));
+  // No Picture-in-Picture on Android: the pill's root was caught (style hides its PiP button) and the
+  // page's own attachShadow and pause are the browser's again.
+  const natives = await p2.evaluate(() => ({
+    host: !!document.getElementById('shunno-float-host'),
+    attach: /\[native code\]/.test(Function.prototype.toString.call(Element.prototype.attachShadow)),
+    pause: /\[native code\]/.test(Function.prototype.toString.call(HTMLMediaElement.prototype.pause)),
+    hooks: ['__shunnoPipHold', '__shunnoHostPause', '__shunnoSetPip'].filter(k => k in window)
+  }));
+  check('no PiP on Android: pill caught, attachShadow and pause untouched, no PiP hooks', natives.host && natives.attach && natives.pause && natives.hooks.length === 0, JSON.stringify(natives));
   check('request helper exists only on YouTube', await p2.evaluate(() => typeof window.__shunnoNetTest === 'undefined'));
   // Notification previous/next reach the page's own media session handlers.
   const mh = await p2.evaluate(() => { window.__nextCalls = 0; navigator.mediaSession.setActionHandler('nexttrack', () => { window.__nextCalls++; });
     const ok = window.__shunnoMediaAction('nexttrack'); return { ok, calls: window.__nextCalls, none: window.__shunnoMediaAction('previoustrack') }; });
   check('notification Next calls the page media session handler; missing handler reports false', mh.ok && mh.calls === 1 && mh.none === false, JSON.stringify(mh));
-  // PiP hold: while held, the page's own pause() is refused (and reported); after release it is not.
-  got.length = 0;
-  const hold = await p2.evaluate(() => {
-    const v = document.querySelector('video');
-    Object.defineProperty(v, 'paused', { get: () => false, configurable: true });
-    window.__shunnoPipHold(true);
-    v.pause();
-    window.__shunnoHostPause(v); // Shunno's own pause goes through while held (no report)
-    window.__shunnoPipHold(false);
-    v.pause();
-    delete v.paused;
-    return { hostPause: typeof window.__shunnoHostPause, replaceable: (() => { try { window.__shunnoPipHold = null; } catch (e) {} return typeof window.__shunnoPipHold === 'function'; })() };
-  });
-  await p2.waitForTimeout(200);
-  const holds = got.filter(m => m.startsWith(token + '|PIP_HOLD:'));
-  check('PiP hold refuses the page pause once and reports it; released hold refuses nothing', holds.length === 1 && holds[0].endsWith(':1') && hold.hostPause === 'function' && hold.replaceable, JSON.stringify({ holds, hold }));
-  // PiP on YouTube: the page sees a visible, focused document (it paused on focus loss in PiP).
+  // Background play on YouTube: the page never learns it lost focus (as Brave).
   const p3 = await browser.newPage({ viewport: { width: 412, height: 800 }, isMobile: true, hasTouch: true });
   await p3.route('https://m.youtube.com/**', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>yt</title><body>yt</body>' }));
   await p3.addInitScript(() => { window.shunnoNative = { postMessage: () => {} }; });
-  await p3.addInitScript(fs.readFileSync(path.join(assets, 'android/page_shim.js'), 'utf8').replace('__SHUNNO_IPC_TOKEN__', token).replace(/__SHUNNO_NET_FN__/g, '__shunnoNetTest').replace("'__SHUNNO_BG__'", "'false'"));
+  await p3.addInitScript(fs.readFileSync(path.join(assets, 'android/page_shim.js'), 'utf8').replace('__SHUNNO_IPC_TOKEN__', token).replace(/__SHUNNO_NET_FN__/g, '__shunnoNetTest').replace("'__SHUNNO_BG__'", "'true'"));
   await p3.goto('https://m.youtube.com/watch?v=x');
-  const pip = await p3.evaluate(() => {
-    let blurs = 0, vis = 0;
+  const bg = await p3.evaluate(() => {
+    let blurs = 0;
     window.addEventListener('blur', () => blurs++);
-    document.addEventListener('visibilitychange', () => vis++);
-    window.__shunnoSetPip(true);
     window.dispatchEvent(new Event('blur'));
-    document.dispatchEvent(new Event('visibilitychange'));
-    const during = { blurs, vis, focus: document.hasFocus(), hidden: document.hidden, state: document.visibilityState };
-    window.__shunnoSetPip(false);
-    window.dispatchEvent(new Event('blur'));
-    return { during, after: { blurs } };
+    return { blurs, focus: document.hasFocus(), webkitHidden: document.webkitHidden };
   });
-  check('YouTube in PiP: blur and visibilitychange are hidden from the page, focus reported', pip.during.blurs === 0 && pip.during.vis === 0 && pip.during.focus === true && pip.during.hidden === false && pip.after.blurs === 1, JSON.stringify(pip));
+  check('YouTube with Background Play: blur hidden from the page, focus reported', bg.blurs === 0 && bg.focus === true && bg.webkitHidden === false, JSON.stringify(bg));
   await p3.close();
   // Background play follows unmuting (m.youtube.com starts muted; a tap unmutes without a new play event).
   got.length = 0;
