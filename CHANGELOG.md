@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+- Tab overview in the style of Safari on iPhone: the tab count button at the end of the tab strip
+  (or the Shunno emblem) opens a full screen grid of tab cards with page thumbnails, the title under
+  each card and a close button on it; swipe a card sideways to close it, long press for the tab
+  menu (pin, groups, move, mute). Tab groups have a header that collapses them. A search field
+  filters tabs and recently closed tabs. The bottom bar has New Tab, a Private / Tabs switch and
+  Done. Thumbnails are small JPEGs kept in memory only and dropped when the tab closes.
+
 ### Removed
 - Picture-in-Picture. Music and video still stopped in PiP after the 1.1.2 and unreleased fixes
   (reported on a device), so PiP is gone: no PiP in the manifest, no menu PiP button, no Auto-PiP

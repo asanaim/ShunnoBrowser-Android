@@ -100,6 +100,8 @@ open class MainActivity : Activity() {
     private var engineMenuOpen = false
     private var paletteOpen = false
     private var sheetOpen = false
+    /** The tab overview (android/tabgrid.js) covers the page; the toolbar takes all input. */
+    private var tabGridOpen = false
     private var isFullscreen = false
     private var blockedCount = 0
     private var findCurrent = 0
@@ -380,6 +382,8 @@ open class MainActivity : Activity() {
                     view.evaluateJavascript("window.__androidBar && window.__androidBar(${g.addressBarBottom});window.__androidKeyboard && window.__androidKeyboard(${hasKeyboard()});", null)
                     chromeReady = true
                     lastJson = ""
+                    // A reloaded toolbar has no tab overview open.
+                    if (tabGridOpen) { tabGridOpen = false; layoutViews() }
                     render()
                 }
 
@@ -394,6 +398,7 @@ open class MainActivity : Activity() {
             }
         }
         WebViewCompat.addDocumentStartJavaScript(c, assetText("android/adapter.js"), setOf(CHROME_ORIGIN))
+        WebViewCompat.addDocumentStartJavaScript(c, assetText("android/tabgrid.js"), setOf(CHROME_ORIGIN))
         WebViewCompat.addWebMessageListener(c, "shunnoUi", setOf(CHROME_ORIGIN)) { _, message, origin, isMainFrame, _ ->
             if (isMainFrame && origin.toString() == CHROME_ORIGIN) message.data?.let(::onChromeMessage)
         }
@@ -409,6 +414,7 @@ open class MainActivity : Activity() {
         runCatching { old.destroy() }
         chromeReady = false
         lastJson = ""
+        tabGridOpen = false
         chrome = createChrome()
         root.addView(chrome, idx.coerceAtLeast(0), lp)
         chrome.loadUrl("$CHROME_ORIGIN/assets/windows/chrome.html")
@@ -450,7 +456,7 @@ open class MainActivity : Activity() {
         val t = activeTab
         val split = splitTab?.takeIf { it != active && it in tabs.indices }
         val home = split == null && (t == null || t.isHome)
-        val overlay = drawerOpen || engineMenuOpen || paletteOpen || sheetOpen || peek != null
+        val overlay = drawerOpen || engineMenuOpen || paletteOpen || sheetOpen || tabGridOpen || peek != null
         val bar = if (isFullscreen) 0 else dp(chromeBarDp)
         // Full window whenever shown (never resized for popovers); input outside the bar passes through.
         val chromeH = when {
@@ -799,6 +805,8 @@ open class MainActivity : Activity() {
 
     private fun select(idx: Int) {
         if (idx !in tabs.indices) return
+        // The page being left keeps a thumbnail for the tab overview (unless the overview covers it).
+        if (idx != active && !tabGridOpen) activeTab?.let(::captureThumb)
         active = idx
         if (splitTab == idx) splitTab = null
         val t = tabs[idx]
@@ -826,6 +834,7 @@ open class MainActivity : Activity() {
             return
         }
         val t = tabs.removeAt(idx)
+        thumbs.remove(t.id)
         if (t === mediaTab) stopMedia()
         ytCache.remove(t.id)
         vimeoCache.remove(t.id)
@@ -2079,6 +2088,15 @@ open class MainActivity : Activity() {
             cmd == "READER_MODE" -> t?.webView?.evaluateJavascript(readerScript(), null)
             cmd.startsWith("ENGINE_MENU:") -> { engineMenuOpen = arg(cmd) == "1"; layoutViews() }
             cmd.startsWith("SHEET:") -> { sheetOpen = arg(cmd) == "1"; layoutViews() }
+            cmd.startsWith("TAB_GRID:") -> {
+                tabGridOpen = arg(cmd) == "1"
+                if (tabGridOpen) {
+                    pushThumbs(null)
+                    activeTab?.let(::captureThumb)
+                    splitTab?.let { tabs.getOrNull(it) }?.let(::captureThumb)
+                }
+                layoutViews()
+            }
             cmd.startsWith("PALETTE:") -> { paletteOpen = arg(cmd) == "1"; layoutViews() }
             cmd.startsWith("DRAWER_OPEN:") -> { drawerOpen = true; layoutViews() }
             cmd == "DRAWER_CLOSE" -> { drawerOpen = false; siteDataCleared = false; layoutViews() }
@@ -2497,6 +2515,55 @@ open class MainActivity : Activity() {
         }
     }
 
+    // =====================================================================================
+    // Tab overview thumbnails (android/tabgrid.js)
+    // =====================================================================================
+
+    /** Tab id to a small JPEG of its page as last seen, kept in memory only (private tabs too, until closed). */
+    private val thumbs = HashMap<Long, String>()
+
+    /**
+     * Draws the visible part of [t]'s page into a small bitmap (top 3:4 of the viewport, [THUMB_W] px
+     * wide), then encodes it off the main thread. Drawn from the WebView itself, so the toolbar or the
+     * overview over it is not in the picture. The canvas is moved by the page's scroll offset, as a
+     * parent view does before drawing a scrolled child.
+     */
+    private fun captureThumb(t: PageTab) {
+        val wv = t.webView ?: return
+        if (t.isHome || !wv.isAttachedToWindow || wv.width <= 0 || wv.height <= 0) return
+        val bmp = runCatching {
+            val scale = THUMB_W.toFloat() / wv.width
+            val h = minOf((wv.height * scale).toInt(), THUMB_W * 4 / 3).coerceAtLeast(1)
+            Bitmap.createBitmap(THUMB_W, h, Bitmap.Config.ARGB_8888).also { b ->
+                val c = Canvas(b)
+                c.scale(scale, scale)
+                c.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+                wv.draw(c)
+            }
+        }.getOrElse { Diag.error("thumb", it); return }
+        val id = t.id
+        app.scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 72, out)
+            bmp.recycle()
+            val data = "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+            ui.post {
+                if (isFinishing || tabs.none { it.id == id }) return@post
+                thumbs[id] = data
+                if (tabGridOpen) pushThumbs(id)
+            }
+        }
+    }
+
+    /** Sends one thumbnail, or all of this window's (replacing the overview's set) when [id] is null. */
+    private fun pushThumbs(id: Long?) {
+        if (!chromeReady) return
+        val o = JSONObject()
+        if (id != null) thumbs[id]?.let { o.put(id.toString(), it) }
+        else tabs.forEach { tb -> thumbs[tb.id]?.let { o.put(tb.id.toString(), it) } }
+        evalChrome("window.__androidTabThumbs && window.__androidTabThumbs($o, ${id == null});")
+    }
+
     private fun screenshot(wv: WebView) {
         if (wv.width <= 0 || wv.height <= 0) return
         val bmp = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.ARGB_8888)
@@ -2876,6 +2943,11 @@ open class MainActivity : Activity() {
             drawerOpen || engineMenuOpen || paletteOpen || sheetOpen -> evalChrome(
                 "if (window.closeDrawer) closeDrawer(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));",
             ).also { drawerOpen = false; engineMenuOpen = false; paletteOpen = false; sheetOpen = false; layoutViews() }
+            tabGridOpen -> {
+                evalChrome("window.__androidTabGrid && window.__androidTabGrid(false);")
+                tabGridOpen = false
+                layoutViews()
+            }
             isFullscreen -> toggleFullscreen()
             goBack() -> Unit
             else -> moveTaskToBack(true)
@@ -3029,6 +3101,8 @@ open class MainActivity : Activity() {
         )
 
         private const val CAPTURE_WAIT_MS = 12_000L
+        /** Tab overview thumbnail width in pixels (cards are about 180 dp wide on a phone). */
+        private const val THUMB_W = 360
 
         /** Chrome 131 was current in November 2024; anything older than this is a year or more behind. */
         private const val MIN_WEBVIEW_MAJOR = 138

@@ -27,7 +27,7 @@
 3. Run the UI tests: they fail on script errors and on broken protocol messages.
 4. Update `docs/FEATURE_PARITY.md`.
 
-Do not edit files in `app/src/main/assets/windows/`; adapt in `assets/android/adapter.js` or in the host.
+Do not edit files in `app/src/main/assets/windows/`; adapt in `assets/android/adapter.js` (or `assets/android/tabgrid.js`, the tab overview) or in the host.
 
 ## Conventions
 
