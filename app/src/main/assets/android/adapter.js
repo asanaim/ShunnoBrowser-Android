@@ -73,6 +73,43 @@
     '[onclick*="EXT_ADD"],[onclick*="toggleDrawer(\'extensions\'"]{display:none!important}',
     '[onclick*="INSTALL_FFMPEG"],[onclick*="INSTALL_YTDLP"],[onclick*="OPEN_BIN_FOLDER"]{display:none!important}',
     '#import-card{display:none!important}',
+    // Downloads panel on a phone (Cupertino grouped lists): the main view is the link field and the
+    // list; the sliders button opens Download Settings in place of them, with Done to go back.
+    '#panel-downloads #dl-settings{margin:0!important;padding:0!important;border:0!important}',
+    '#panel-downloads.dl-set-open > .card, #panel-downloads.dl-set-open #dl-status-bar, #panel-downloads.dl-set-open #dl-category-bar,' +
+      ' #panel-downloads.dl-set-open #duplicate-banner, #panel-downloads.dl-set-open #downloads-list{display:none!important}',
+    '#panel-downloads .dl-head-set, #panel-downloads .dl-done{display:none}',
+    '#panel-downloads.dl-set-open .dl-head-set, #panel-downloads.dl-set-open .dl-done{display:inline-block}',
+    '#panel-downloads.dl-set-open .sheet-head h3:not(.dl-head-set), #panel-downloads.dl-set-open .sheet-head .dl-tools{display:none!important}',
+    '#panel-downloads .dl-done{font-weight:600;font-size:13px}',
+    '#panel-downloads #btn-dl-settings.on{background:var(--blue-soft);color:var(--blue)}',
+    '#panel-downloads > .card{padding:8px!important}',
+    '#panel-downloads > .card .input-row{flex-wrap:nowrap}',
+    '#panel-downloads > .card #dl-url-input{min-width:0}',
+    '.dls-sec{font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--muted);margin:14px 12px 5px}',
+    '.dls-sec:first-child{margin-top:2px}',
+    '.dls-foot{font-size:11px;color:var(--muted);margin:5px 12px 0;line-height:1.4}',
+    '.dls-foot code{font:10.5px ui-monospace,monospace}',
+    '.dls-list{border-radius:12px;background:rgba(118,118,128,0.07);overflow:hidden}',
+    'body.dark .dls-list{background:rgba(255,255,255,0.05)}',
+    '.dls-row{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 12px;position:relative;font-size:12.5px}',
+    '.dls-row + .dls-row::before{content:"";position:absolute;top:0;left:12px;right:0;border-top:1px solid var(--border)}',
+    '.dls-row > .dls-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.dls-row > .dls-pre{flex:0 0 auto;color:var(--muted)}',
+    '.dls-row select.select-box{flex:0 1 auto;min-width:0;max-width:58%;-webkit-appearance:none;appearance:none;border:0!important;background-color:transparent!important;' +
+      'color:var(--muted)!important;font-size:12.5px!important;text-align:right;text-align-last:right;padding:8px 16px 8px 4px!important;' +
+      'background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 14%27 fill=%27none%27 stroke=%27%238E8E93%27 stroke-width=%271.6%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M2.5 5L5 2.5 7.5 5M2.5 9L5 11.5 7.5 9%27/%3E%3C/svg%3E")!important;' +
+      'background-repeat:no-repeat!important;background-position:right 2px center!important;background-size:9px 13px!important}',
+    '.dls-row input.text-box{flex:1 1 auto;min-width:0;border:0!important;background:transparent!important;padding:8px 0!important;font-size:12.5px}',
+    '.dls-row > .pill-btn, .dls-act{flex:0 0 auto;border:0;background:transparent!important;color:var(--blue)!important;font-size:12.5px;font-weight:500;padding:8px 0;cursor:pointer;filter:none!important}',
+    '.dls-row.dls-btnrow > .pill-btn{flex:1 1 auto;text-align:left}',
+    '.dls-row > .pill-btn.dls-red{color:var(--red)!important}',
+    '.dls-adv{margin-top:14px}',
+    '.dls-adv > summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;font-size:10.5px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--muted);margin:0 12px 5px}',
+    '.dls-adv > summary::-webkit-details-marker{display:none}',
+    '.dls-adv > summary::after{content:"";width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg) translate(-2px,-2px);transition:transform var(--dur-fast) var(--ease-fluid)}',
+    '.dls-adv[open] > summary::after{transform:rotate(-135deg) translate(-2px,-2px)}',
+    '.dls-hold{display:none!important}',
     // No Picture-in-Picture on Android: the menu's PiP button and the Auto-PiP setting are hidden.
     // (Two rules: a WebView without :has() drops only the second.)
     '[onclick*="TRIGGER_PIP"]{display:none!important}',
@@ -85,12 +122,14 @@
     [/No \.js scripts in %LOCALAPPDATA%\\ShunnoBrowser\\scripts\\?/g, 'No scripts yet. Tap Add Script to pick a .js file.'],
     [/Stored only on this PC, encrypted with your Windows account\. Showing or copying a password asks for Windows Hello\./g,
       'Stored only on this phone, encrypted with a key in Android\'s key store. Showing or copying a password asks for your screen lock.'],
-    [/Little Shunno Window \(Ctrl\+Alt\+N\)/g, 'Window Beside (split screen)']
+    [/Little Shunno Window \(Ctrl\+Alt\+N\)/g, 'Window Beside (split screen)'],
+    // Downloads empty state: a phone has no hover; a tap over a video shows its download button.
+    [/^Hover a video or file to download it/, 'Tap a video or file to download it']
   ];
   // Attributes with Windows text (placeholders and tooltips).
   function fixAttrs(root) {
     var dl = root.querySelector && root.querySelector('#custom-dl-dir-input');
-    if (dl) dl.placeholder = 'Folder name inside Downloads';
+    if (dl) dl.placeholder = 'Shunno';
     var lit = root.querySelector && root.querySelector('[onclick*="LITTLE_OPEN"][title*="Ctrl+Alt+N"]');
     if (lit) lit.title = 'A second Shunno window beside this one (split screen)';
   }
@@ -266,6 +305,154 @@
       });
     }
   }
+  // Downloads panel (Windows layout: every download option in one block of mixed rows under the link
+  // field). On a phone it becomes Cupertino grouped lists: the main view keeps the link field, the
+  // filters and the list; the sliders button opens "Download Settings" in their place, grouped as New
+  // downloads, Queue, Save to and a closed Advanced group (export, DASH merge). The Windows elements
+  // are moved, not copied, so their ids, handlers and the state updates in chrome.html are unchanged.
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+  function relabel(sel, labels) {
+    if (!sel) return;
+    for (var i = 0; i < sel.options.length; i++) { var t = labels[sel.options[i].value]; if (t) sel.options[i].textContent = t; }
+  }
+  function selRow(label, sel) {
+    var r = el('label', 'dls-row');
+    r.appendChild(el('span', 'dls-label', label));
+    if (sel) { sel.removeAttribute('style'); r.appendChild(sel); }
+    return r;
+  }
+  function downloadsPanel() {
+    var panel = document.getElementById('panel-downloads');
+    var box = document.getElementById('dl-settings');
+    if (!panel || !box || document.getElementById('dls-root')) return;
+    var head = panel.querySelector('.sheet-head');
+    var tools = head && head.children[1];
+    var setBtn = document.getElementById('btn-dl-settings');
+    if (!head || !tools || !setBtn) return;
+    tools.classList.add('dl-tools');
+    var setTitle = el('h3', 'dl-head-set', 'Download Settings');
+    head.insertBefore(setTitle, head.firstChild);
+    var done = el('button', 'text-btn dl-done', 'Done');
+    done.onclick = function () { if (typeof toggleDlSettings === 'function') toggleDlSettings(); };
+    head.appendChild(done);
+
+    var q = function (id) { return document.getElementById(id); };
+    var threads = q('dl-threads-select'), delay = q('dl-delay-select'), conc = q('max-conc-select');
+    var speed = q('speed-limit-select'), onDone = q('on-complete-select'), dir = q('custom-dl-dir-input');
+    var video = q('mux-video-input'), audio = q('mux-audio-input');
+    var setDir = box.querySelector('[onclick*="applyCustomDlDir"]');
+    var resetDir = box.querySelector('[onclick*="SET_DOWNLOAD_DIR:"]');
+    var csv = box.querySelector('[onclick*="EXPORT_DL_CSV"]');
+    var merge = box.querySelector('[onclick*="startDashMux"]');
+    var batch = box.querySelector('.meta');
+    relabel(threads, { '1': '1', '4': '4', '8': '8', '16': '16' });
+    // The Android engine caps a file at 16 connections (SegmentPlanner.MAX_CONNECTIONS), so the
+    // Windows "32" choice downloaded with 16; it is not offered.
+    var t32 = threads && threads.querySelector('option[value="32"]');
+    if (t32) t32.remove();
+    relabel(delay, { '0': 'Now', '60': 'In 1 min', '300': 'In 5 min', '900': 'In 15 min' });
+    relabel(conc, { '1': '1', '2': '2', '3': '3', '4': '4' });
+    relabel(speed, { '0': 'None', '10485760': '10 MB/s', '5242880': '5 MB/s', '2097152': '2 MB/s', '524288': '512 KB/s' });
+    relabel(onDone, { NONE: 'Nothing', OPEN_FOLDER: 'Open Downloads', EXIT_APP: 'Close Shunno' });
+
+    var root = el('div');
+    root.id = 'dls-root';
+    root.appendChild(el('div', 'dls-sec', 'New downloads'));
+    var l1 = el('div', 'dls-list');
+    l1.appendChild(selRow('Connections per file', threads));
+    l1.appendChild(selRow('Start', delay));
+    root.appendChild(l1);
+    if (batch) {
+      batch.className = 'dls-foot';
+      batch.removeAttribute('style');
+      root.appendChild(batch);
+    }
+
+    root.appendChild(el('div', 'dls-sec', 'Queue'));
+    var l2 = el('div', 'dls-list');
+    l2.appendChild(selRow('Downloads at once', conc));
+    l2.appendChild(selRow('Speed limit', speed));
+    l2.appendChild(selRow('When all finish', onDone));
+    root.appendChild(l2);
+
+    root.appendChild(el('div', 'dls-sec', 'Save to'));
+    var l3 = el('div', 'dls-list');
+    var r = el('div', 'dls-row');
+    r.appendChild(el('span', 'dls-pre', 'Download /'));
+    if (dir) {
+      dir.placeholder = 'Shunno';
+      dir.setAttribute('aria-label', 'Folder inside Download');
+      dir.addEventListener('keydown', function (e) { if (e.key === 'Enter' && typeof applyCustomDlDir === 'function') { applyCustomDlDir(); dir.blur(); } });
+      r.appendChild(dir);
+    }
+    if (setDir) { setDir.textContent = 'Save'; r.appendChild(setDir); }
+    l3.appendChild(r);
+    if (resetDir) {
+      var rr = el('div', 'dls-row dls-btnrow');
+      resetDir.textContent = 'Use Download / Shunno';
+      resetDir.title = 'New downloads go to Download/Shunno';
+      rr.appendChild(resetDir);
+      l3.appendChild(rr);
+    }
+    root.appendChild(l3);
+    root.appendChild(el('div', 'dls-foot', 'A folder inside your phone\'s Download folder. It applies to new downloads.'));
+
+    var adv = el('details', 'dls-adv');
+    adv.appendChild(el('summary', '', 'Advanced'));
+    var l4 = el('div', 'dls-list');
+    if (csv) {
+      var rc = el('div', 'dls-row dls-btnrow');
+      csv.textContent = 'Export List as CSV';
+      rc.appendChild(csv);
+      l4.appendChild(rc);
+    }
+    [[video, 'Video', 'DASH video URL'], [audio, 'Audio', 'DASH audio URL']].forEach(function (v) {
+      if (!v[0]) return;
+      var ri = el('label', 'dls-row');
+      ri.appendChild(el('span', 'dls-pre', v[1]));
+      v[0].placeholder = v[2];
+      ri.appendChild(v[0]);
+      l4.appendChild(ri);
+    });
+    if (merge) {
+      var rm = el('div', 'dls-row dls-btnrow');
+      merge.textContent = 'Merge Video and Audio';
+      rm.appendChild(merge);
+      l4.appendChild(rm);
+    }
+    adv.appendChild(l4);
+    adv.appendChild(el('div', 'dls-foot', 'The CSV lists every download with its SHA-256 checksum. Merge joins a separate DASH video and audio stream into one file without re-encoding.'));
+    root.appendChild(adv);
+
+    // What is left in the Windows block (FFmpeg and yt-dlp installers, hidden on Android, and the
+    // emptied rows) is kept out of sight: chrome.html still updates the installer buttons by id.
+    var hold = el('div', 'dls-hold');
+    while (box.firstChild) hold.appendChild(box.firstChild);
+    box.appendChild(root);
+    box.appendChild(hold);
+    // Settings replace the main view, so they no longer sit inside the link field's card.
+    var card = box.closest('.card');
+    if (card) card.after(box);
+    syncDlSettings();
+  }
+  function syncDlSettings() {
+    var panel = document.getElementById('panel-downloads'), box = document.getElementById('dl-settings'), b = document.getElementById('btn-dl-settings');
+    if (!panel || !box) return;
+    var open = box.style.display !== 'none';
+    panel.classList.toggle('dl-set-open', open);
+    // The Windows toggle turns the icon button into a filled pill; keep it a round icon, tinted when on.
+    if (b) { b.className = 'icon-btn' + (open ? ' on' : ''); b.setAttribute('aria-pressed', String(open)); }
+    if (typeof activeDrawer !== 'undefined' && activeDrawer === 'downloads' && typeof positionSheet === 'function') positionSheet();
+  }
+  function closeDlSettings() {
+    var box = document.getElementById('dl-settings');
+    if (box && box.style.display !== 'none' && typeof toggleDlSettings === 'function') toggleDlSettings();
+  }
   // Called by the host when a hardware keyboard is attached or removed (BlueStacks, tablets, DeX).
   try {
     Object.defineProperty(window, '__androidKeyboard', {
@@ -346,6 +533,17 @@
     wrap('positionSheet', bottomPlace);
     wrap('bookmarkSheet', bottomAsk);
     wrap('toggleEngineMenu', bottomEngine);
+    downloadsPanel();
+    wrap('toggleDlSettings', syncDlSettings);
+    // Downloads always opens on its main view, as an iOS sheet returns to its first page. The reset
+    // runs before the panel is shown, so nothing changes on screen while it closes.
+    var td = window.toggleDrawer;
+    if (typeof td === 'function' && !td.__androidDl) {
+      var g = function (name) { if (name === 'downloads' && activeDrawer !== 'downloads') closeDlSettings(); return td.apply(this, arguments); };
+      g.__androidDl = true;
+      g.__android = td.__android;
+      window.toggleDrawer = g;
+    }
   });
 
   if (!add()) {

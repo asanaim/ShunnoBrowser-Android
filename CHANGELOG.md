@@ -16,6 +16,14 @@
   as the source line; artwork with rounded corners; filled rounded backward, play, pause and
   forward glyphs; no timestamp; Close only in the expanded view, and as a custom action in the
   Android 13+ media player.
+- Downloads panel redesigned as iOS-style grouped lists. The main view is the link field, the
+  filters and the list. The sliders button opens Download Settings in their place (Done goes back):
+  New downloads (connections per file, start time, batch link hint), Queue (downloads at once,
+  speed limit, when all finish), Save to (folder inside Download, reset to Download/Shunno) and a
+  closed Advanced group (export CSV, DASH video and audio merge). Same options, same defaults;
+  Downloads always reopens on its main view. Done in the Android adapter, chrome.html unchanged.
+  The "32 connections" choice is no longer offered: Android caps a file at 16, so it downloaded
+  with 16.
 
 ### Not verified
 - On a device: everything above (no Android device or emulator here); CI runs lint, unit tests,

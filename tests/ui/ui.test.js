@@ -178,6 +178,70 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   const segText = await page.evaluate(() => document.body.innerText.includes('ubuntu.iso'));
   check('download list shows the host task', segText);
   await page.screenshot({ path: path.join(out, 'phone-light-downloads.png') });
+
+  // Downloads on a phone: the main view is the link field, filters and list; the sliders button opens
+  // Download Settings (grouped lists) in their place, and every Windows control is still there.
+  const dlMain = await page.evaluate(() => {
+    const shown = e => !!e && e.offsetParent !== null;
+    return { link: shown(document.getElementById('dl-url-input')), filters: shown(document.getElementById('dl-status-bar')),
+      settings: shown(document.getElementById('dl-settings')), list: shown(document.getElementById('downloads-list')) };
+  });
+  check('downloads main view: link field, filters and list; settings closed', dlMain.link && dlMain.filters && dlMain.list && !dlMain.settings, JSON.stringify(dlMain));
+  await page.click('#btn-dl-settings');
+  await page.waitForTimeout(250);
+  const dlSet = await page.evaluate(() => {
+    const shown = e => !!e && e.offsetParent !== null;
+    const ids = ['dl-threads-select', 'dl-delay-select', 'max-conc-select', 'speed-limit-select', 'on-complete-select', 'custom-dl-dir-input'];
+    const secs = [...document.querySelectorAll('#dl-settings .dls-sec, #dl-settings .dls-adv > summary')].map(e => e.textContent.trim());
+    const s = document.getElementById('floating-sheet').getBoundingClientRect();
+    const rows = [...document.querySelectorAll('#dl-settings .dls-row')].filter(shown);
+    return { secs, missing: ids.filter(id => !shown(document.getElementById(id))),
+      head: shown(document.querySelector('#panel-downloads .dl-head-set')) && shown(document.querySelector('#panel-downloads .dl-done')),
+      mainHidden: !shown(document.getElementById('dl-url-input')) && !shown(document.getElementById('downloads-list')) && !shown(document.getElementById('dl-status-bar')),
+      btn: document.getElementById('btn-dl-settings').className,
+      advClosed: !document.querySelector('#dl-settings .dls-adv').open,
+      overflow: rows.filter(r => r.scrollWidth > r.clientWidth + 1).length, inSheet: rows.every(r => { const b = r.getBoundingClientRect(); return b.left >= s.left && b.right <= s.right; }),
+      tall: rows.every(r => r.getBoundingClientRect().height >= 38) };
+  });
+  check('Download Settings replaces the main view, with Done', dlSet.head && dlSet.mainHidden, JSON.stringify(dlSet));
+  check('Download Settings groups: New downloads, Queue, Save to, Advanced', JSON.stringify(dlSet.secs.map(x => x.toLowerCase())) === JSON.stringify(['new downloads', 'queue', 'save to', 'advanced']), JSON.stringify(dlSet.secs));
+  check('every download option is shown in Download Settings', dlSet.missing.length === 0, JSON.stringify(dlSet.missing));
+  check('settings button stays a round icon, tinted when open', dlSet.btn === 'icon-btn on', dlSet.btn);
+  check('Download Settings rows fit the sheet, touch height, Advanced closed', dlSet.overflow === 0 && dlSet.inSheet && dlSet.tall && dlSet.advClosed, JSON.stringify(dlSet));
+  await page.screenshot({ path: path.join(out, 'phone-light-download-settings.png') });
+  sent.length = 0;
+  await page.selectOption('#max-conc-select', '2');
+  await page.selectOption('#speed-limit-select', '2097152');
+  await page.selectOption('#on-complete-select', 'OPEN_FOLDER');
+  await page.fill('#custom-dl-dir-input', 'Music');
+  await page.press('#custom-dl-dir-input', 'Enter');
+  await page.click('#dl-settings [onclick*="SET_DOWNLOAD_DIR:"]');
+  await page.click('#dl-settings .dls-adv > summary');
+  await page.waitForTimeout(150);
+  await page.click('#dl-settings [onclick*="EXPORT_DL_CSV"]');
+  await page.fill('#mux-video-input', 'https://a.example/v.mp4');
+  await page.fill('#mux-audio-input', 'https://a.example/a.m4a');
+  await page.click('#dl-settings [onclick*="startDashMux"]');
+  const want = ['SET_MAX_CONCURRENT:2', 'SET_SPEED_LIMIT:2097152', 'SET_ON_COMPLETE:OPEN_FOLDER', 'SET_DOWNLOAD_DIR:Music', 'SET_DOWNLOAD_DIR:', 'EXPORT_DL_CSV', 'MUX_DASH:https://a.example/v.mp4|https://a.example/a.m4a'];
+  check('Download Settings controls send the same host messages', want.every(m => sent.includes(m)), JSON.stringify(sent));
+  await page.screenshot({ path: path.join(out, 'phone-light-download-settings-advanced.png') });
+  await page.selectOption('#dl-threads-select', '4');
+  await page.selectOption('#dl-delay-select', '60');
+  await page.click('#panel-downloads .dl-done');
+  await page.waitForTimeout(250);
+  sent.length = 0;
+  await page.fill('#dl-url-input', 'https://a.example/f.zip');
+  await page.click('#panel-downloads [onclick="startManualDownload()"]');
+  const back = await page.evaluate(() => ({ main: document.getElementById('dl-url-input').offsetParent !== null, open: document.getElementById('panel-downloads').classList.contains('dl-set-open') }));
+  check('Done returns to the main view; Download uses the chosen connections and start time', back.main && !back.open && sent.includes('ENQUEUE_SCHED:4|60|https://a.example/f.zip'), JSON.stringify({ back, sent }));
+  await page.click('#btn-dl-settings');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => closeDrawer());
+  await page.waitForTimeout(350);
+  await page.evaluate(() => toggleDrawer('downloads'));
+  await page.waitForTimeout(400);
+  check('Downloads reopens on its main view', await page.evaluate(() => !document.getElementById('panel-downloads').classList.contains('dl-set-open') && document.getElementById('dl-url-input').offsetParent !== null));
+  check('downloads redesign runs without script errors', errors.length === 0, errors.join(' | '));
   await page.evaluate(() => closeDrawer());
 
   sent.length = 0;
@@ -212,6 +276,12 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   await dark.page.evaluate(() => toggleDrawer('controls'));
   await dark.page.waitForTimeout(400);
   await dark.page.screenshot({ path: path.join(out, 'phone-dark-controls.png') });
+  await dark.page.evaluate(() => toggleDrawer('downloads'));
+  await dark.page.waitForTimeout(400);
+  await dark.page.screenshot({ path: path.join(out, 'phone-dark-downloads.png') });
+  await dark.page.click('#btn-dl-settings');
+  await dark.page.waitForTimeout(250);
+  await dark.page.screenshot({ path: path.join(out, 'phone-dark-download-settings.png') });
   check('dark theme renders without errors', dark.errors.length === 0, dark.errors.join(' | '));
   await dark.page.close();
   const tab = await toolbar(browser, 1024, 768, false);
