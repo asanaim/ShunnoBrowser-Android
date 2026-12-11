@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.10 (2026-12-11)
+
+### Fixed
+- Tile grids in the menu (Settings, Tabs and Windows, Privacy and Security, Content Blocker lists)
+  measure their names: when a phone's font is wider and a name would be cut, that grid uses one
+  column instead. (1.1.9 cut one name by a pixel with the fonts on the CI machine.)
+
 ## 1.1.9 (2026-12-11)
 
 ### Changed

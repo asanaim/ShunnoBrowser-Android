@@ -139,6 +139,8 @@
     // A lone last tile spans the row (no hole in the grid).
     // (By script, spanLast: hidden tiles such as Auto-PiP would upset a CSS :nth-child count.)
     '#amenu .am-span{grid-column:1/-1}',
+    // A grid where some name would not fit on one line (fonts differ by phone) goes to one column.
+    '#amenu .am-one,#cb-lists.am-one{grid-template-columns:minmax(0,1fr)!important}',
     // Settings: the sections that are now rows of the main list are hidden in the Windows card.
     '#amenu .am-hide{display:none!important}',
     // Hidden on Android (two rules: a WebView without :has() drops only the second).
@@ -336,9 +338,22 @@
   }
   function cols(g) { return getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length; }
   /** In each two column grid of the submenus, a lone last visible tile spans the row. */
+  function cut(g) {
+    return [].slice.call(g.querySelectorAll('.toggle-tile > span, .am-l, .cb-row .lbl')).some(function (e) { return e.offsetParent !== null && e.scrollWidth > e.clientWidth + 1; });
+  }
+  function fitCols(g) {
+    if (g.offsetParent === null) return; // hidden: measured when shown
+    g.classList.remove('am-one');
+    if (cut(g)) g.classList.add('am-one');
+  }
   function spanLast() {
     shorten();
     var grids = [].slice.call(root.querySelectorAll('.grid-toggles, .am-page[data-page="tab"] .am-grp, .am-page[data-page="privacy"] .am-grp'));
+    var cbl = document.getElementById('cb-lists');
+    grids.concat(cbl ? [cbl] : []).forEach(function (g) {
+      [].slice.call(g.children).forEach(function (k) { k.classList.remove('am-span'); });
+      fitCols(g);
+    });
     grids.forEach(function (g) {
       var kids = [].slice.call(g.children).filter(function (k) { k.classList.remove('am-span'); return getComputedStyle(k).display !== 'none'; });
       if (cols(g) === 2 && kids.length % 2 === 1) kids[kids.length - 1].classList.add('am-span');

@@ -300,7 +300,13 @@ async function tabGridChecks(browser, dark) {
   check('Tabs and Windows submenu', JSON.stringify(tabRows) === JSON.stringify(['New Tab', 'New Private Tab', 'New Window', 'Window Beside', 'Reopen Closed Tab', 'Split View', 'Sleep Other Tabs', 'Playback Speed', 'Save Page Offline', 'Save as PDF', 'Command Palette']), JSON.stringify(tabRows));
   const tabCols = await page.evaluate(() => { const r = [...document.querySelectorAll('#amenu .am-page[data-page="tab"] .am-row')];
     return { cols: new Set(r.map(t => Math.round(t.getBoundingClientRect().left))).size, cut: r.filter(t => { const l = t.querySelector('.am-l'); return l.scrollWidth > l.clientWidth + 1; }).length }; });
-  check('Tabs and Windows: actions two per row, no label cut off', tabCols.cols === 2 && tabCols.cut === 0, JSON.stringify(tabCols));
+  check('Tabs and Windows: actions in a grid (two per row where names fit), no label cut off', tabCols.cols >= 1 && tabCols.cols <= 2 && tabCols.cut === 0, JSON.stringify(tabCols));
+  // Wider fonts (they differ by phone): the grid falls back to one column instead of cutting names.
+  const big = await page.evaluate(() => { const st = document.createElement('style'); st.id = 't-big'; st.textContent = '#amenu .am-row{font-size:22px!important}'; document.head.appendChild(st);
+    window.__androidMenu('tab'); const r = [...document.querySelectorAll('#amenu .am-page[data-page="tab"] .am-row')];
+    const out = { cols: new Set(r.map(t => Math.round(t.getBoundingClientRect().left))).size, cut: r.filter(t => { const l = t.querySelector('.am-l'); return l.scrollWidth > l.clientWidth + 1; }).length };
+    st.remove(); window.__androidMenu('tab'); return out; });
+  check('Tabs and Windows: with a wider font the tiles go to one column and no name is cut', big.cols === 1 && big.cut === 0, JSON.stringify(big));
   await page.screenshot({ path: path.join(out, 'phone-light-menu-tabs.png') });
   await page.evaluate(() => window.__androidMenu('privacy'));
   const priv = await page.evaluate(() => ({ rows: [...document.querySelectorAll('#amenu .am-page[data-page="privacy"] .am-row .am-l')].map(e => e.textContent),
@@ -339,7 +345,7 @@ async function tabGridChecks(browser, dark) {
       pip: tiles.some(t => /PiP/.test(t.textContent)),
       pcText: /this PC|Windows Hello|Ctrl\+Alt\+N|Win\+Shift|Little Window|Shift-Click/.test(document.body.innerText) };
   });
-  check('Settings submenu: switches two per row on a phone, none cut off, no PiP switch', menu.cols === 2 && menu.cut === 0 && !menu.pip, JSON.stringify(menu));
+  check('Settings submenu: switches in a grid (two per row where names fit), none cut off, no PiP switch', menu.cols >= 1 && menu.cols <= 2 && menu.cut === 0 && !menu.pip, JSON.stringify(menu));
   check('menu has no Extensions button on Android', !menu.ext);
   check('Reset Settings is in Settings', menu.reset);
   check('shortcut list hidden without a hardware keyboard', !menu.keysShown);
