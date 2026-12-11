@@ -18,11 +18,130 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   // The Android host exposes `shunnoUi` (WebMessageListener) and runs adapter.js at document start.
   await page.addInitScript(() => { window.shunnoUi = { postMessage: m => window.__androidHost(m) }; });
   await page.addInitScript({ path: path.join(assets, 'android/adapter.js') });
+  await page.addInitScript({ path: path.join(assets, 'android/tabgrid.js') });
   await page.goto('file://' + path.join(assets, 'windows/chrome.html'));
   await page.addScriptTag({ path: path.join(__dirname, 'state.js') });
   await page.evaluate(s => window.renderChromeState(Object.assign(makeState(), s || {})), state);
   await page.waitForTimeout(300);
   return { page, errors, sent };
+}
+
+// A phone with six tabs: a group of two, a pinned tab, a playing tab, a private tab and a New Tab.
+function gridState() {
+  const tab = (id, title, url, extra) => Object.assign({ id, title, url, incognito: false, pinned: false, playing_audio: false, muted: false, sleeping: false, group: null, favicon: '' }, extra || {});
+  return {
+    tabs: [
+      tab(11, 'Pinned mail', 'https://mail.example/', { pinned: true }),
+      tab(12, 'Prothom Alo', 'https://www.prothomalo.com/', { group: 5 }),
+      tab(13, 'BBC Bangla', 'https://www.bbc.com/bengali', { group: 5, sleeping: true }),
+      tab(14, 'Music <b>video</b>', 'https://www.youtube.com/watch?v=x', { playing_audio: true }),
+      tab(15, 'New Tab', 'shunno://newtab'),
+      tab(16, 'Secret search', 'https://duckduckgo.com/?q=x', { incognito: true }),
+    ],
+    tab_groups: [{ id: 5, name: 'News', color: '#30D158', collapsed: false }],
+    active_tab: 1, active_url: 'https://www.prothomalo.com/', active_host: 'www.prothomalo.com',
+  };
+}
+
+async function tabGridChecks(browser, dark) {
+  const tag = dark ? 'dark' : 'light';
+  const G = await toolbar(browser, 412, 915, dark, true, gridState());
+  const p = G.page;
+  const btn = await p.evaluate(() => { const b = document.getElementById('android-tabs-btn'); return b ? { text: b.textContent.trim(), shown: b.offsetParent !== null, inBar: !!b.closest('#tab-bar') } : null; });
+  check(`tab grid ${tag}: tab count button in the tab strip shows the number of tabs`, btn && btn.shown && btn.inBar && btn.text === '6', JSON.stringify(btn));
+  G.sent.length = 0;
+  await p.click('#android-tabs-btn');
+  await p.waitForTimeout(450);
+  const g = await p.evaluate(() => {
+    const root = document.getElementById('android-tabgrid');
+    const cards = [...root.querySelectorAll('.atg-card')];
+    const r = root.getBoundingClientRect();
+    const cols = new Set(cards.map(c => Math.round(c.getBoundingClientRect().left))).size;
+    return {
+      shown: getComputedStyle(root).display !== 'none', full: r.width === innerWidth && r.height === innerHeight,
+      cards: cards.map(c => +c.dataset.i), cur: cards.filter(c => c.classList.contains('cur')).map(c => +c.dataset.i),
+      cols, group: [...root.querySelectorAll('.atg-gh')].map(h => h.textContent.trim()),
+      escaped: !root.querySelector('.atg-card b') && root.textContent.includes('Music <b>video</b>'),
+      seg: [...root.querySelectorAll('.atg-seg button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')),
+      badges: { pin: !!cards[0].querySelector('.atg-badge'), mute: !!root.querySelector('.atg-card[data-i="3"] .atg-mute') },
+      overflow: root.scrollWidth - innerWidth,
+    };
+  });
+  check(`tab grid ${tag}: opens full screen and tells the host (TAB_GRID:1, closed tabs asked)`, g.shown && g.full && G.sent.includes('TAB_GRID:1') && G.sent.includes('CLOSED_TABS_GET'), JSON.stringify({ g, sent: G.sent }));
+  check(`tab grid ${tag}: normal tabs only, two columns on a phone, current tab ringed`, JSON.stringify(g.cards) === '[0,1,2,3,4]' && g.cols === 2 && JSON.stringify(g.cur) === '[1]', JSON.stringify(g));
+  check(`tab grid ${tag}: group header, badges, segmented control, titles escaped, no overflow`,
+    g.group.length === 1 && /News/.test(g.group[0]) && g.badges.pin && g.badges.mute && g.escaped && g.seg.join() === 'Private · 1,5 Tabs*' && g.overflow <= 0, JSON.stringify(g));
+  await p.evaluate(() => window.__setClosedTabs([{ title: 'Closed page', url: 'https://closed.example/a' }]));
+  await p.evaluate(() => window.__androidTabThumbs({ 12: 'data:image/jpeg;base64,/9j/4AAQ', 13: 'javascript:alert(1)' }, true));
+  await p.waitForTimeout(150);
+  const th = await p.evaluate(() => ({ ok: !!document.querySelector('.atg-card[data-i="1"] img.thumb'), bad: !!document.querySelector('.atg-card[data-i="2"] img.thumb'), closed: document.getElementById('atg-closed').textContent }));
+  check(`tab grid ${tag}: thumbnails from the host shown, non image data refused, recently closed listed`, th.ok && !th.bad && th.closed.includes('Closed page'), JSON.stringify(th));
+  await p.screenshot({ path: path.join(out, `phone-${tag}-tabgrid.png`) });
+
+  G.sent.length = 0;
+  await p.fill('#atg-q', 'bangla');
+  await p.waitForTimeout(100);
+  const found = await p.evaluate(() => [...document.querySelectorAll('.atg-card')].map(c => +c.dataset.i));
+  check(`tab grid ${tag}: search filters the cards`, JSON.stringify(found) === '[2]', JSON.stringify(found));
+  await p.fill('#atg-q', '');
+  await p.click('.atg-card[data-i="3"] .atg-mute');
+  check(`tab grid ${tag}: sound badge sends TOGGLE_MUTE_TAB`, G.sent.includes('TOGGLE_MUTE_TAB:3'), JSON.stringify(G.sent));
+  await p.click('.atg-card[data-i="4"] .atg-x');
+  await p.waitForTimeout(250);
+  check(`tab grid ${tag}: close button sends CLOSE_TAB`, G.sent.includes('CLOSE_TAB:4'), JSON.stringify(G.sent));
+  await p.click('.atg-gh');
+  check(`tab grid ${tag}: group header collapses the group`, G.sent.includes('GROUP_TOGGLE:5'), JSON.stringify(G.sent));
+
+  // Swipe a card sideways to close it.
+  G.sent.length = 0;
+  const box = await p.evaluate(() => { const r = document.querySelector('.atg-card[data-i="3"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 3, w: r.width }; });
+  await p.mouse.move(box.x, box.y);
+  await p.mouse.down();
+  for (let k = 1; k <= 8; k++) await p.mouse.move(box.x - k * box.w * 0.08, box.y + 2);
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  check(`tab grid ${tag}: swipe sideways closes the tab and does not switch to it`, G.sent.includes('CLOSE_TAB:3') && !G.sent.some(m => m.startsWith('SWITCH_TAB')), JSON.stringify(G.sent));
+
+  // Long press opens the tab menu above the grid.
+  G.sent.length = 0;
+  const c0 = await p.evaluate(() => { const r = document.querySelector('.atg-card[data-i="0"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await p.mouse.move(c0.x, c0.y);
+  await p.mouse.down();
+  await p.waitForTimeout(650);
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const menu = await p.evaluate(() => ({ drawer: typeof activeDrawer !== 'undefined' ? activeDrawer : null, text: document.getElementById('tabmenu-body').textContent,
+    above: +getComputedStyle(document.getElementById('drawer')).zIndex > +getComputedStyle(document.getElementById('android-tabgrid')).zIndex }));
+  check(`tab grid ${tag}: long press opens the tab menu over the grid, no tab switch`, menu.drawer === 'tabmenu' && /Unpin Tab/.test(menu.text) && menu.above && !G.sent.some(m => m.startsWith('SWITCH_TAB')), JSON.stringify({ menu, sent: G.sent }));
+  await p.evaluate(() => closeDrawer());
+  await p.waitForTimeout(250);
+
+  // Private side.
+  G.sent.length = 0;
+  await p.click('#atg-seg-p');
+  await p.waitForTimeout(100);
+  const priv = await p.evaluate(() => ({ cards: [...document.querySelectorAll('.atg-card')].map(c => +c.dataset.i), mode: document.getElementById('android-tabgrid').classList.contains('private-mode') }));
+  check(`tab grid ${tag}: Private shows only private tabs`, JSON.stringify(priv.cards) === '[5]' && priv.mode, JSON.stringify(priv));
+  await p.screenshot({ path: path.join(out, `phone-${tag}-tabgrid-private.png`) });
+  await p.click('#atg-new');
+  await p.waitForTimeout(300);
+  check(`tab grid ${tag}: + on the Private side opens a private tab and closes the grid`, G.sent.includes('NEW_INCOGNITO') && G.sent.includes('TAB_GRID:0'), JSON.stringify(G.sent));
+
+  // Tap a card: switch to it; Back from the host closes the grid.
+  await p.click('#android-tabs-btn');
+  await p.waitForTimeout(350);
+  G.sent.length = 0;
+  await p.click('.atg-card[data-i="2"] .atg-shot');
+  await p.waitForTimeout(350);
+  check(`tab grid ${tag}: tapping a card switches to it and closes the grid`, G.sent.includes('SWITCH_TAB:2') && G.sent.includes('TAB_GRID:0') && await p.evaluate(() => getComputedStyle(document.getElementById('android-tabgrid')).display === 'none'), JSON.stringify(G.sent));
+  await p.evaluate(() => document.getElementById('btn-tabsearch').click());
+  await p.waitForTimeout(350);
+  G.sent.length = 0;
+  const back = await p.evaluate(() => window.__androidTabGrid(false));
+  await p.waitForTimeout(350);
+  check(`tab grid ${tag}: Shunno emblem opens the grid; host Back closes it`, back === false && G.sent.includes('TAB_GRID:0'), JSON.stringify(G.sent));
+  check(`tab grid ${tag}: no script errors`, G.errors.length === 0, G.errors.join(' | '));
+  await p.close();
 }
 
 (async () => {
@@ -198,6 +317,10 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   await page.waitForTimeout(200);
   check('permission prompt answers PERM_DECIDE', allowed && sent.some(m => m.startsWith('PERM_DECIDE:7|allow')), JSON.stringify(sent));
   await page.close();
+
+  // ---- Tab overview (android/tabgrid.js, Safari style grid) ----
+  await tabGridChecks(browser, false);
+  await tabGridChecks(browser, true);
 
   // ---- Dark theme and tablet ----
   const dark = await toolbar(browser, 412, 915, true);

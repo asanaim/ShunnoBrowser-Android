@@ -11,6 +11,7 @@ Windows behaviour is reproduced. **Adapted** means Android needs a different mec
 | :--- | :--- | :--- |
 | Tab strip, Chrome style widths, drag to reorder, close, New Tab, private tab buttons | Same | Windows UI |
 | Pin, duplicate, reopen closed (15), tab search, recently closed list | Same | |
+| Tab overview (grid of tab cards) | Android only | Safari style grid with thumbnails, swipe to close, search, Private / Tabs switch (`android/tabgrid.js`) |
 | Tab groups: new, add, ungroup, rename, colour, collapse, close | Same | |
 | Private tabs | Same | Isolated WebView profile, wiped when the last private tab closes and at every start |
 | Mute tab | Adapted | WebView has no mute switch: page media elements are muted (Web Audio is not) |
