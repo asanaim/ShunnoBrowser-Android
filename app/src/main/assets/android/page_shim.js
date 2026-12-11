@@ -202,6 +202,39 @@
     } catch (e) {}
   }
 
+  // 6b. Picture-in-Picture hold (every site). In PiP the page cannot be touched, so a pause() the page
+  //     calls by itself is the site reacting to the small window (YouTube paused again right after Play,
+  //     which re-playing on each pause could not win). While the host holds playback, the page's own
+  //     pause() calls are refused; Shunno's controls (PiP button, notification, lock screen) pause
+  //     through __shunnoHostPause. Pauses by the engine itself (a call, another app taking audio focus,
+  //     the end of the media) do not go through pause() here and still happen.
+  try {
+    var realPause = HTMLMediaElement.prototype.pause;
+    var pipHold = false, hostPausing = 0, refused = 0;
+    HTMLMediaElement.prototype.pause = function () {
+      if (pipHold && !hostPausing && !this.paused && !this.ended) {
+        refused++;
+        if (top && (refused === 1 || refused % 20 === 0)) send('PIP_HOLD:' + refused);
+        return;
+      }
+      return realPause.apply(this, arguments);
+    };
+    Object.defineProperty(window, '__shunnoPipHold', {
+      value: function (on) { pipHold = !!on; if (!pipHold) refused = 0; return pipHold; },
+      writable: false, configurable: false, enumerable: false
+    });
+    Object.defineProperty(window, '__shunnoHostPause', {
+      value: function (el) {
+        hostPausing++;
+        try {
+          var list = el ? [el] : document.querySelectorAll('video,audio');
+          Array.prototype.forEach.call(list, function (m) { try { realPause.call(m); } catch (e) {} });
+        } finally { hostPausing--; }
+      },
+      writable: false, configurable: false, enumerable: false
+    });
+  } catch (e) {}
+
   // 7. YouTube: no AV1. Android's muxer cannot write AV1 (before Android 14), so a download of what
   //    the player streams must be VP9 or H.264. YouTube then picks VP9 + Opus (saved as WebM).
   if (/(^|\.)youtube\.com$/.test(location.hostname)) {

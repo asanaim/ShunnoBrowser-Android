@@ -170,7 +170,14 @@ open class MainActivity : Activity() {
         saveSession()
         CookieManager.getInstance().flush()
         inForeground = false
-        if (!g.backgroundMediaPlay) tabs.forEach { it.webView?.evaluateJavascript("document.querySelectorAll('video,audio').forEach(m=>m.pause())", null) }
+        if (!g.backgroundMediaPlay) tabs.forEach { it.webView?.evaluateJavascript("(function(){$HOLD_OFF$PAUSE_ALL})()", null) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Android 12+ auto-enter: the window is already going into PiP here, before
+        // onPictureInPictureModeChanged; the page is held playing from this moment (see holdForPip).
+        if (isInPictureInPictureMode) holdForPip(activeTab)
     }
 
     override fun onStart() {
@@ -186,6 +193,7 @@ open class MainActivity : Activity() {
 
     private fun onMediaState(t: PageTab, playing: Boolean, audible: Boolean, video: Boolean, ratio: Rational?) {
         val changed = t.playingAudio != playing || t.audible != audible || t.playingVideo != video
+        if (t.playingAudio && !playing) t.stoppedAt = android.os.SystemClock.elapsedRealtime()
         t.playingAudio = playing
         t.audible = playing && audible
         t.playingVideo = playing && video
@@ -210,7 +218,9 @@ open class MainActivity : Activity() {
                 MediaService.update(this, this, ::mediaControl, title, if (t.incognito) "" else host, true)
                 refreshMediaDetails(t)
             }
-            t === mediaTab && inForeground -> stopMedia()
+            // In PiP the app is still in the foreground, but the notification stays: it is the way back to
+            // the controls, and stopping it on every pause restarted the service on every Play.
+            t === mediaTab && inForeground && !inPip -> stopMedia()
             t === mediaTab -> {
                 MediaService.update(this, this, ::mediaControl, title, if (t.incognito) "" else host, false)
                 refreshMediaDetails(t)
@@ -221,14 +231,14 @@ open class MainActivity : Activity() {
     private fun mediaControl(cmd: String) = ui.post {
         val t = mediaTab ?: return@post
         val js = when {
-            cmd == "play" -> "(function(){const m=[...document.querySelectorAll('video,audio')];const p=m.find(x=>!x.paused)||m.find(x=>x.currentTime>0&&!x.ended)||m[0];if(p){const r=p.play();if(r&&r.catch)r.catch(()=>{});}})()"
+            cmd == "play" -> "(function(){${if (inPip) HOLD_ON else ""}const m=[...document.querySelectorAll('video,audio')];const p=m.find(x=>!x.paused)||m.find(x=>x.currentTime>0&&!x.ended)||m[0];if(p){const r=p.play();if(r&&r.catch)r.catch(()=>{});}})()"
             cmd == "next" -> MEDIA_SKIP_JS.replace("ACTION", "nexttrack").replace("SELECTOR", NEXT_BUTTONS).replace("STEP", "10")
             cmd == "prev" -> MEDIA_SKIP_JS.replace("ACTION", "previoustrack").replace("SELECTOR", PREV_BUTTONS).replace("STEP", "-10")
             cmd.startsWith("seek:") -> cmd.substringAfter(':').toLongOrNull()?.let { ms ->
                 val sec = ms / 1000.0
                 "(function(){if(window.__shunnoMediaAction&&window.__shunnoMediaAction('seekto',{seekTime:$sec}))return;$MEDIA_MAIN if(v)v.currentTime=$sec;})()"
             } ?: return@post
-            else -> "document.querySelectorAll('video,audio').forEach(m=>m.pause())"
+            else -> "(function(){$HOLD_OFF$PAUSE_ALL})()"
         }
         t.webView?.evaluateJavascript(js, null)
         if (cmd == "stop") stopMedia() else ui.postDelayed({ refreshMediaDetails(t) }, 800)
@@ -1726,6 +1736,7 @@ open class MainActivity : Activity() {
                 val ratio = Rational(o.optInt("w", 16).coerceAtLeast(1), o.optInt("h", 9).coerceAtLeast(1))
                 onMediaState(t, o.optBoolean("p"), o.optBoolean("a"), o.optBoolean("v"), ratio)
             }
+            msg.startsWith("PIP_HOLD:") -> Diag.log("pip", "${Hosts.hostOf(t.url)} paused itself in PiP; refused (${msg.substringAfter(':')})", t.incognito)
             msg.startsWith("PIP_REQ:") -> if (msg.endsWith("none")) toast("No video on this page.") else startPip(fromPage = true)
             msg.startsWith("NET:") -> msg.substringAfter(':').split('|', limit = 4).takeIf { it.size == 4 }?.let { (id, code, session, body) ->
                 if (netWaits.containsKey(id)) Diag.log("youtube", "page request: HTTP $code, YouTube sign in used=${session == "1"}", t.incognito)
@@ -2698,7 +2709,7 @@ open class MainActivity : Activity() {
         val playing = activeTab?.playingAudio == true
         val pi = android.app.PendingIntent.getBroadcast(this, 7, Intent(PIP_TOGGLE).setPackage(packageName),
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-        val icon = android.graphics.drawable.Icon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+        val icon = android.graphics.drawable.Icon.createWithResource(this, if (playing) R.drawable.ic_media_pause_round else R.drawable.ic_media_play_round)
         val label = if (playing) "Pause" else "Play"
         return android.app.RemoteAction(icon, label, label, pi)
     }
@@ -2717,12 +2728,32 @@ open class MainActivity : Activity() {
     }
 
     private fun enterPip(ratio: Rational?) {
-        try {
+        // Before the window shrinks: focus is lost and the player resized before
+        // onPictureInPictureModeChanged arrives, and the page acted on that first.
+        holdForPip(activeTab)
+        val ok = try {
             enterPictureInPictureMode(pipParams(ratio).build())
         } catch (e: Exception) {
             Diag.error("pip", e)
             toast("Picture-in-Picture is turned off for Shunno in Android settings.")
+            false
         }
+        if (!ok && !inPip) releasePip(activeTab)
+    }
+
+    /**
+     * PiP is starting: the page is told it stays visible and focused, and, if it was playing (or
+     * stopped within the last second, which is the page reacting to the window shrinking), its own
+     * pause() calls are refused until the user pauses with Shunno's controls or PiP ends.
+     */
+    private fun holdForPip(t: PageTab?) {
+        val wv = t?.webView ?: return
+        val wanted = t.playingAudio || android.os.SystemClock.elapsedRealtime() - t.stoppedAt < PIP_RECENT_MS
+        wv.evaluateJavascript("(function(){if(window.__shunnoSetPip)window.__shunnoSetPip(true);${if (wanted) HOLD_ON else ""}})()", null)
+    }
+
+    private fun releasePip(t: PageTab?) {
+        t?.webView?.evaluateJavascript("(function(){if(window.__shunnoSetPip)window.__shunnoSetPip(false);$HOLD_OFF})()", null)
     }
 
     /** Android 12+: the system enters PiP itself on the home gesture while a video plays. */
@@ -2745,15 +2776,20 @@ open class MainActivity : Activity() {
         inPip = isInPictureInPictureMode
         chrome.visibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
         val t = activeTab
-        // YouTube is told the page stays visible and focused while in PiP (it paused on focus loss).
-        t?.webView?.evaluateJavascript("window.__shunnoSetPip&&window.__shunnoSetPip($isInPictureInPictureMode)", null)
         if (isInPictureInPictureMode) {
+            // Already done in enterPip or onPause when the window went this way; again for any other
+            // route into PiP (the hold is only set if the page was playing).
+            val wanted = t != null && (t.playingAudio || android.os.SystemClock.elapsedRealtime() - t.stoppedAt < PIP_RECENT_MS)
+            holdForPip(t)
             if (customView == null) t?.webView?.evaluateJavascript(PIP_ON_JS, null)
-            // Sites (YouTube) may pause when the player is resized into the PiP window: a video that
-            // was playing keeps playing. The PiP play/pause button covers a deliberate pause.
-            if (t?.playingAudio == true) for (ms in longArrayOf(500, 1500)) ui.postDelayed({ if (inPip && activeTab === t) t.webView?.evaluateJavascript(PIP_RESUME_JS, null) }, ms)
+            // A pause the page made before the hold was set (while the window was shrinking) is undone.
+            // The PiP play/pause button covers a deliberate pause.
+            if (wanted) for (ms in longArrayOf(0, 500, 1500)) ui.postDelayed({ if (inPip && activeTab === t) t?.webView?.evaluateJavascript(PIP_RESUME_JS, null) }, ms)
         } else {
+            releasePip(t)
             t?.webView?.evaluateJavascript(PIP_OFF_JS, null)
+            // Back to the full window with nothing playing: the controls are no longer needed (as onStart).
+            if (inForeground) mediaTab?.let { if (!it.playingAudio) stopMedia() }
         }
         layoutViews()
     }
@@ -3202,7 +3238,14 @@ open class MainActivity : Activity() {
             "v.__shunnoKeep=function(){if(Date.now()-t0<3000&&k<2&&!v.ended){k++;setTimeout(function(){var q=v.play();if(q&&q.catch)q.catch(function(){});},150);}};" +
             "v.addEventListener('pause',v.__shunnoKeep);setTimeout(function(){if(v.__shunnoKeep){v.removeEventListener('pause',v.__shunnoKeep);v.__shunnoKeep=null;}},3100);"
         private const val PIP_PLAY = "var p=v.play();if(p&&p.catch)p.catch(function(){});$PIP_KEEP"
-        private const val PIP_TOGGLE_JS = "(function(){$PIP_MAIN if(!v)return;if(v.paused){$PIP_PLAY}else{if(v.__shunnoKeep){v.removeEventListener('pause',v.__shunnoKeep);v.__shunnoKeep=null;}v.pause();}})()"
+        /** The page's own pause() calls are refused while held (page_shim.js, 6b); Shunno pauses through __shunnoHostPause. */
+        private const val HOLD_ON = "if(window.__shunnoPipHold)window.__shunnoPipHold(true);"
+        private const val HOLD_OFF = "if(window.__shunnoPipHold)window.__shunnoPipHold(false);"
+        private const val PAUSE_ALL = "if(window.__shunnoHostPause)window.__shunnoHostPause();else document.querySelectorAll('video,audio').forEach(function(m){m.pause();});"
+        /** A stop this recent when PiP starts is the page reacting to the window shrinking, not the user. */
+        private const val PIP_RECENT_MS = 1000L
+        private const val PIP_TOGGLE_JS = "(function(){$PIP_MAIN if(!v)return;if(v.paused){$HOLD_ON$PIP_PLAY}else{if(v.__shunnoKeep){v.removeEventListener('pause',v.__shunnoKeep);v.__shunnoKeep=null;}" +
+            "${HOLD_OFF}if(window.__shunnoHostPause)window.__shunnoHostPause(v);else v.pause();}})()"
         private const val PIP_RESUME_JS = "(function(){$PIP_MAIN if(v&&v.paused&&!v.ended){$PIP_PLAY}})()"
 
         private const val MEDIA_MAIN = "var ms=[].slice.call(document.querySelectorAll('video,audio'));var v=ms.filter(function(x){return !x.paused;})[0]||ms.filter(function(x){return x.currentTime>0;})[0]||ms[0];"

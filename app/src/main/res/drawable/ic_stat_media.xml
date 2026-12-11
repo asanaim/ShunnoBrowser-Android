@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon while Shunno plays media: a rounded play mark in a ring (white silhouette). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
+        android:pathData="M12,3a9,9 0,1 0,0 18a9,9 0,1 0,0 -18" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M10.3,8.6Q9.5,8.1 9.5,9.1V14.9Q9.5,15.9 10.3,15.4L15,12.6Q15.8,12 15,11.4Z" />
+</vector>

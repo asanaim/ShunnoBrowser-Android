@@ -37,6 +37,11 @@ class MediaService : Service() {
                 override fun onSkipToNext() { control?.invoke("next") }
                 override fun onSkipToPrevious() { control?.invoke("prev") }
                 override fun onSeekTo(pos: Long) { control?.invoke("seek:$pos") }
+                override fun onCustomAction(action: String, extras: android.os.Bundle?) {
+                    if (action != CUSTOM_CLOSE) return
+                    control?.invoke("stop")
+                    stopSelfNow()
+                }
             })
             isActive = true
         }
@@ -81,6 +86,9 @@ class MediaService : Service() {
         s.setPlaybackState(
             PlaybackState.Builder()
                 .setActions(actions)
+                // Android 13+ draws its own media player from the session: Close appears there as a
+                // custom action (previous, play and next are the system's own buttons).
+                .addCustomAction(PlaybackState.CustomAction.Builder(CUSTOM_CLOSE, "Close", R.drawable.ic_media_close_round).build())
                 .setState(
                     if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
                     if (durationMs > 0) positionMs else PlaybackState.PLAYBACK_POSITION_UNKNOWN,
@@ -91,6 +99,13 @@ class MediaService : Service() {
         startForeground(NOTIFICATION_ID, notification(s), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
     }
 
+    /**
+     * Media notification in the style of iOS Now Playing (Cupertino): title over the channel or
+     * artist, the site as a quiet source line, artwork with rounded corners, filled rounded glyphs
+     * (backward, play or pause, forward) and no timestamp. Close stays in the expanded view only.
+     * Android 10 to 12 draw this notification; Android 13+ draw their own player from the media
+     * session, which takes the text, the artwork and the Close custom action from here.
+     */
     private fun notification(s: MediaSession): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
@@ -103,20 +118,40 @@ class MediaService : Service() {
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
             PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
+        val lines = nowPlayingLines(title, artist, site)
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(title)
-            .setContentText(site)
+            .setSmallIcon(R.drawable.ic_stat_media)
+            .setContentTitle(lines.title)
+            .setContentText(lines.text)
+            .apply { lines.source?.let { setSubText(it) } }
             .setContentIntent(open)
+            .setDeleteIntent(PendingIntent.getService(this, ACTION_STOP.hashCode(), Intent(this, MediaService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setOngoing(playing)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setColor(ACCENT)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(action(android.R.drawable.ic_media_previous, "Previous", ACTION_PREV))
-            .addAction(if (playing) action(android.R.drawable.ic_media_pause, "Pause", ACTION_PAUSE) else action(android.R.drawable.ic_media_play, "Play", ACTION_PLAY))
-            .addAction(action(android.R.drawable.ic_media_next, "Next", ACTION_NEXT))
-            .addAction(action(android.R.drawable.ic_menu_close_clear_cancel, "Close", ACTION_STOP))
-            .apply { art?.let { setLargeIcon(it) } }
+            .addAction(action(R.drawable.ic_media_backward_round, "Previous", ACTION_PREV))
+            .addAction(if (playing) action(R.drawable.ic_media_pause_round, "Pause", ACTION_PAUSE) else action(R.drawable.ic_media_play_round, "Play", ACTION_PLAY))
+            .addAction(action(R.drawable.ic_media_forward_round, "Next", ACTION_NEXT))
+            .addAction(action(R.drawable.ic_media_close_round, "Close", ACTION_STOP))
+            .apply { roundedArt()?.let { setLargeIcon(it) } }
             .setStyle(Notification.MediaStyle().setMediaSession(s.sessionToken).setShowActionsInCompactView(0, 1, 2))
             .build()
+    }
+
+    private var roundedFor: android.graphics.Bitmap? = null
+    private var rounded: android.graphics.Bitmap? = null
+
+    /** The artwork as a square with rounded corners (iOS artwork), made once per artwork. */
+    private fun roundedArt(): android.graphics.Bitmap? {
+        val src = art ?: return null
+        if (src === roundedFor) return rounded
+        val out = runCatching { roundCorners(src, ART_PX) }.getOrNull()
+        roundedFor = src
+        rounded = out
+        return out
     }
 
     private fun stopSelfNow() {
@@ -139,6 +174,40 @@ class MediaService : Service() {
         private const val ACTION_STOP = "io.github.asanaim.shunno.media.STOP"
         private const val ACTION_NEXT = "io.github.asanaim.shunno.media.NEXT"
         private const val ACTION_PREV = "io.github.asanaim.shunno.media.PREV"
+        private const val CUSTOM_CLOSE = "io.github.asanaim.shunno.media.CLOSE"
+        /** iOS system blue: the small icon and app name tint where Android shows one. */
+        private const val ACCENT = 0xFF007AFF.toInt()
+        /** Large icon size in pixels; artwork corners are rounded at [CORNER] of its side. */
+        private const val ART_PX = 256
+        const val CORNER = 0.14f
+
+        /** Title, second line and source line of the notification. */
+        data class NowPlaying(val title: String, val text: String, val source: String?)
+
+        /**
+         * iOS Now Playing order: the title, then the channel or artist; the site moves to the quiet
+         * source line. Without an artist the site is the second line and there is no source line.
+         * Private tabs pass an empty site and keep "Private tab" as the title.
+         */
+        fun nowPlayingLines(title: String, artist: String, site: String): NowPlaying {
+            val t = title.trim().ifBlank { site.ifBlank { "Shunno" } }
+            val a = artist.trim()
+            return if (a.isNotEmpty() && !a.equals(t, ignoreCase = true)) NowPlaying(t, a, site.ifBlank { null }) else NowPlaying(t, site, null)
+        }
+
+        /** Center square of [src], scaled to [size] px, with corners rounded at [CORNER] of the side. */
+        fun roundCorners(src: android.graphics.Bitmap, size: Int): android.graphics.Bitmap {
+            val side = minOf(src.width, src.height)
+            val crop = android.graphics.Rect((src.width - side) / 2, (src.height - side) / 2, (src.width + side) / 2, (src.height + side) / 2)
+            val out = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(out)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            val r = size * CORNER
+            c.drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), r, r, paint)
+            paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
+            c.drawBitmap(src, crop, android.graphics.Rect(0, 0, size, size), paint)
+            return out
+        }
 
         /** "play", "pause" or "stop", handled by the window that owns the playing tab. */
         @Volatile var control: ((String) -> Unit)? = null
