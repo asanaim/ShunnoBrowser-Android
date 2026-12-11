@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.11 (2026-12-12)
+
+### Changed
+- Compact menus: every sheet (menu, its pages, Downloads, Bookmarks and History, Content Blocker,
+  Site Permissions, Passwords) is at most 372 px wide with tighter padding; rows are 40 px tall
+  (before 46 to 52), tiles 54 px (before 68), smaller site card, zoom stepper and switch. The
+  emoji before switch names are left out.
+- A tap anywhere on a switch tile or filter list row flips its switch (before: only the switch).
+- Apple style motion: the sheet springs open from its button with a slight overshoot and shrinks
+  back into it when closed; menu pages slide in from the right edge and back from the left, as in
+  iOS navigation; the sheet's height follows the new page smoothly; tiles scale down a little when
+  pressed. Reduce Motion (Android "Remove animations") turns these off.
+- A tile with a value that does not fit half a row (Playback Speed 1.0×) takes a full row instead
+  of pushing its whole grid to one column.
+
 ## 1.1.10 (2026-12-11)
 
 ### Fixed

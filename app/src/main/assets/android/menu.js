@@ -54,85 +54,86 @@
     '#panel-controls.am-on > :not(#amenu){display:none!important}',
     '#amenu{font-family:-apple-system,"SF Pro Text",Roboto,system-ui,sans-serif;color:var(--text);margin:-4px}',
     '#amenu .am-page{display:none}',
-    '#amenu .am-page.on{display:block;animation:amIn .22s cubic-bezier(.32,.72,0,1)}',
-    '#amenu .am-page.on.back{animation:amBack .22s cubic-bezier(.32,.72,0,1)}',
-    '@keyframes amIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}',
-    '@keyframes amBack{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}',
+    '#amenu .am-page.on{display:block;animation:amIn .38s cubic-bezier(.32,.72,0,1)}',
+    '#amenu .am-page.on.back{animation:amBack .38s cubic-bezier(.32,.72,0,1)}',
+    '@keyframes amIn{from{opacity:.3;transform:translateX(100%)}to{opacity:1;transform:none}}',
+    '@keyframes amBack{from{opacity:.3;transform:translateX(-30%)}to{opacity:1;transform:none}}',
     '@media (prefers-reduced-motion: reduce){#amenu .am-page.on{animation:none}}',
     '.am-grp{padding:2px 0}',
     '.am-grp + .am-grp{border-top:1px solid var(--border);margin-top:2px;padding-top:4px}',
-    '.am-row{display:flex;align-items:center;gap:14px;width:100%;min-height:46px;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--text);',
-    '  font:inherit;font-size:16px;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    '.am-row{display:flex;align-items:center;gap:11px;width:100%;min-height:40px;padding:0 11px;border:0;border-radius:12px;background:transparent;color:var(--text);',
+    '  font:inherit;font-size:14.5px;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}',
     '.am-row:active{background:rgba(120,120,128,.16)}',
-    '.am-row svg{flex:0 0 auto;width:22px;height:22px}',
-    '.am-row .am-l{flex:1 1 auto;min-width:0;line-height:1.25;padding:10px 0}',
-    '.am-row .am-v{flex:0 0 auto;color:var(--muted);font-size:14px}',
+    '.am-row svg{flex:0 0 auto;width:19px;height:19px}',
+    '.am-row .am-l{flex:1 1 auto;min-width:0;line-height:1.2;padding:7px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.am-row .am-v{flex:0 0 auto;color:var(--muted);font-size:13px}',
     '.am-row .am-chev{width:8px;height:14px;color:var(--muted)}',
     '.am-row.dim{opacity:.4;pointer-events:none}',
     '.am-zoom{flex:0 0 auto;display:flex;align-items:center;gap:2px;border-radius:9px;background:rgba(120,120,128,.14);padding:2px}',
-    '.am-zoom button{width:34px;height:30px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:18px;line-height:1;cursor:pointer}',
+    '.am-zoom button{width:30px;height:24px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:16px;line-height:1;cursor:pointer}',
     '.am-zoom button:active{background:rgba(120,120,128,.22)}',
-    '.am-zoom .pct{min-width:46px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:600;text-align:center;cursor:pointer}',
-    '.am-head{display:grid;grid-template-columns:72px 1fr 72px;align-items:center;min-height:44px;padding:0 4px;margin-bottom:2px}',
-    '.am-head h3{margin:0;text-align:center;font-size:16px;font-weight:600}',
-    '.am-head .am-back{display:flex;align-items:center;gap:4px;height:36px;padding:0 8px;border:0;background:transparent;color:var(--blue);font:inherit;font-size:16px;cursor:pointer}',
+    '.am-zoom .pct{min-width:42px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:600;text-align:center;cursor:pointer}',
+    '.am-head{display:grid;grid-template-columns:64px 1fr 64px;align-items:center;min-height:34px;padding:0 2px;margin-bottom:2px}',
+    '.am-head h3{margin:0;text-align:center;font-size:15px;font-weight:600}',
+    '.am-head .am-back{display:flex;align-items:center;gap:3px;height:32px;padding:0 6px;border:0;background:transparent;color:var(--blue);font:inherit;font-size:15px;cursor:pointer}',
     '.am-head .am-back svg{width:9px;height:15px}',
     // "‹ Menu" on panels opened from the menu (Downloads, Bookmarks, Content Blocker, ...).
     '.am-ret{display:none;align-items:center;gap:4px;height:34px;margin:-6px 0 2px -6px;padding:0 6px;border:0;background:transparent;color:var(--blue);font:inherit;font-size:15px;cursor:pointer}',
     '.am-ret svg{width:9px;height:15px}',
     '.am-from > .am-ret{display:inline-flex}',
     // Site card, action tiles, inset groups (iOS Settings), switch.
-    '#amenu .am-page[data-page="main"] .am-grp{border-radius:14px;background:rgba(120,120,128,.09);padding:0;margin:8px 4px 0;overflow:hidden}',
+    '#amenu .am-page[data-page="main"] .am-grp{border-radius:12px;background:rgba(120,120,128,.09);padding:0;margin:6px 2px 0;overflow:hidden}',
     '#amenu .am-page[data-page="main"] .am-grp + .am-grp{border-top:0;padding-top:0}',
-    '#amenu .am-page[data-page="main"] .am-grp .am-row{border-radius:0;min-height:46px}',
+    '#amenu .am-page[data-page="main"] .am-grp .am-row{border-radius:0;min-height:40px}',
     '#amenu .am-page[data-page="main"] .am-grp .am-row + .am-row{border-top:1px solid var(--border)}',
-    '.am-site{display:flex;align-items:center;gap:12px;width:calc(100% - 8px);margin:4px 4px 0;padding:10px 12px;border:0;border-radius:14px;',
+    '.am-site{display:flex;align-items:center;gap:10px;width:calc(100% - 4px);margin:2px 2px 0;padding:7px 10px;border:0;border-radius:12px;',
     '  background:rgba(120,120,128,.09);color:var(--text);font:inherit;text-align:left;cursor:pointer}',
     '.am-site:active{background:rgba(120,120,128,.18)}',
-    '.am-site .ic{flex:0 0 auto;width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--blue);color:#fff}',
-    '.am-site .ic svg{width:20px;height:20px}',
+    '.am-site .ic{flex:0 0 auto;width:28px;height:28px;border-radius:7px;display:flex;align-items:center;justify-content:center;background:var(--blue);color:#fff}',
+    '.am-site .ic svg{width:17px;height:17px}',
     '.am-site .tx{flex:1 1 auto;min-width:0}',
-    '.am-site .nm{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '.am-site .sb{font-size:13px;color:var(--muted);margin-top:1px}',
+    '.am-site .nm{font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.am-site .sb{font-size:12px;color:var(--muted);margin-top:0}',
     '.am-site .am-chev{flex:0 0 auto;width:8px;height:14px;color:var(--muted)}',
-    '.am-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 4px 0}',
-    '.am-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:68px;padding:8px 2px;border:0;border-radius:14px;',
-    '  background:rgba(120,120,128,.09);color:var(--text);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    '.am-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:6px 2px 0}',
+    '.am-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:54px;padding:6px 2px;border:0;border-radius:12px;',
+    '  background:rgba(120,120,128,.09);color:var(--text);font:inherit;font-size:11.5px;font-weight:500;cursor:pointer;-webkit-tap-highlight-color:transparent}',
     '.am-tile:active{background:rgba(120,120,128,.2)}',
-    '.am-tile svg{width:23px;height:23px}',
+    '.am-tile svg{width:20px;height:20px}',
     '.am-tile.on{color:var(--blue)}',
     '.am-tile.on svg path{fill:currentColor}',
     '.am-tile.dim{opacity:.4;pointer-events:none}',
-    '.am-sw{flex:0 0 auto;position:relative;width:51px;height:31px;border-radius:16px;background:rgba(120,120,128,.32);transition:background .2s}',
-    '.am-sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2);transition:transform .2s cubic-bezier(.32,.72,0,1)}',
+    '.am-sw{flex:0 0 auto;position:relative;width:40px;height:24px;border-radius:12px;background:rgba(120,120,128,.32);transition:background .2s}',
+    '.am-sw::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2);transition:transform .2s cubic-bezier(.32,.72,0,1)}',
     '.am-sw.on{background:#34c759}',
-    '.am-sw.on::after{transform:translateX(20px)}',
-    '.am-cap{margin:12px 14px 6px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}',
+    '.am-sw.on::after{transform:translateX(16px)}',
+    '.am-cap{margin:8px 10px 4px;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}',
     // Windows cards inside the submenus: no card chrome, iOS list rows for the switches.
     '#amenu .card{background:transparent!important;border:0!important;box-shadow:none!important;padding:0 6px!important;margin:0!important}',
-    // Sheets as wide as the screen allows (up to 560 px), so two columns keep each name on one line.
-    '#floating-sheet{width:min(560px,calc(100vw - 24px))!important;max-width:none!important}',
-    '#amenu .grid-toggles{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(max(160px,calc(50% - 4px)),1fr));gap:8px;margin:0 0 8px;background:none}',
-    '#amenu .grid-toggles .toggle-tile{display:flex!important;align-items:center;justify-content:space-between;gap:6px;min-height:46px;padding:6px 8px 6px 10px!important;',
-    '  border:0!important;border-radius:12px;background:rgba(120,120,128,.09)!important;font-size:13px;line-height:1.25;margin:0!important}',
+    // Compact sheets: one width for the menu and its panels (the tab and group menus keep theirs).
+    '#floating-sheet:not([data-panel="tabmenu"]):not([data-panel="groupmenu"]){width:min(372px,calc(100vw - 24px))!important;max-width:none!important}',
+    '#floating-sheet .sheet-scroll{padding:10px}',
+    '#amenu .grid-toggles{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(max(140px,calc(50% - 3px)),1fr));gap:6px;margin:0 0 6px;background:none}',
+    '#amenu .grid-toggles .toggle-tile{display:flex!important;align-items:center;justify-content:space-between;gap:6px;min-height:40px;padding:4px 8px 4px 10px!important;',
+    '  border:0!important;border-radius:10px;background:rgba(120,120,128,.09)!important;font-size:12.5px;line-height:1.2;margin:0!important}',
     '#amenu .grid-toggles .toggle-tile > span{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis;min-width:0}',
-    // The emoji before each name: kept where there is room, left out on a phone so the name fits.
-    '#amenu .toggle-tile .em{font-style:normal;margin-right:5px}',
-    '@media (max-width:520px){#amenu .toggle-tile .em{display:none}}',
+    // The emoji before each name are left out: compact tiles, names on one line.
+    '#amenu .toggle-tile .em{display:none}',
     '#amenu .grid-toggles .toggle-tile select{max-width:84px}',
     // Tabs and Windows, Privacy and Security: actions as tiles, two per row.
-    '#amenu .am-page[data-page="tab"] .am-grp,#amenu .am-page[data-page="privacy"] .am-grp{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(150px,calc(50% - 4px)),1fr));gap:8px;padding:0;margin:0 6px 8px}',
+    '#amenu .am-page[data-page="tab"] .am-grp,#amenu .am-page[data-page="privacy"] .am-grp{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(140px,calc(50% - 3px)),1fr));gap:6px;padding:0;margin:0 2px 6px}',
     '#amenu .am-page[data-page="tab"] .am-grp + .am-grp,#amenu .am-page[data-page="privacy"] .am-grp + .am-grp{border-top:0;padding-top:0}',
-    '#amenu .am-page[data-page="tab"] .am-row,#amenu .am-page[data-page="privacy"] .am-row{gap:10px;min-height:52px;padding:0 10px;border-radius:12px;background:rgba(120,120,128,.09);font-size:14px}',
+    '#amenu .am-page[data-page="tab"] .am-row,#amenu .am-page[data-page="privacy"] .am-row{gap:8px;padding:0 9px;border-radius:10px;background:rgba(120,120,128,.09);font-size:13px}',
     '#amenu .am-page[data-page="tab"] .am-row:active,#amenu .am-page[data-page="privacy"] .am-row:active{background:rgba(120,120,128,.2)}',
-    '#amenu .am-page[data-page="tab"] .am-row .am-l,#amenu .am-page[data-page="privacy"] .am-row .am-l{padding:6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '#amenu .am-page[data-page="tab"] .am-row,#amenu .am-page[data-page="privacy"] .am-row{min-height:46px}',
+    '#amenu .am-page[data-page="tab"] .am-row .am-l,#amenu .am-page[data-page="privacy"] .am-row .am-l{padding:5px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '#amenu .am-page[data-page="tab"] .am-row,#amenu .am-page[data-page="privacy"] .am-row{min-height:40px}',
+    '#amenu .am-page[data-page="tab"] .am-row svg,#amenu .am-page[data-page="privacy"] .am-row svg{width:17px;height:17px}',
     // Content Blocker: the filter lists two per row, the group names across.
-    '#cb-lists{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(230px,calc(50% - 3px)),1fr));column-gap:6px;padding:2px 0 6px}',
+    '#cb-lists{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(150px,calc(50% - 3px)),1fr));column-gap:6px;padding:2px 0 6px}',
     '#cb-lists .cb-site{grid-column:1/-1}',
     // Bookmarks and History: the Windows library is 340 px wide; here it fills the sheet.
     '#panel-bookmarks .lib{width:auto}',
-    '#cb-lists .cb-row{min-height:36px;font-size:12.5px;padding:3px 8px}',
+    '#cb-lists .cb-row{min-height:34px;cursor:pointer;font-size:12px;padding:2px 8px}',
     '#cb-lists .cb-row.am-span{grid-column:1/-1}',
     '#amenu .am-page[data-page="tab"] .am-row .am-chev,#amenu .am-page[data-page="privacy"] .am-row .am-chev{display:none}',
     '#amenu .am-page[data-page="tab"] .am-row .am-v{font-size:13px}',
@@ -146,7 +147,18 @@
     // Hidden on Android (two rules: a WebView without :has() drops only the second).
     '#amenu .toggle-tile.am-gone{display:none!important}',
     '#amenu .toggle-tile:has([onclick*="auto_pip"]){display:none!important}',
-    '#amenu .menu-sec{margin:12px 8px 6px!important}'
+    '#amenu .menu-sec{margin:8px 6px 4px!important}',
+    // Apple style motion: the sheet springs open from its button (slight overshoot) and shrinks back
+    // into it when it closes; presses scale down a little; switches slide with the same curve.
+    '#floating-sheet{animation:amPop .42s cubic-bezier(.2,.95,.3,1.08) both!important}',
+    '#floating-sheet.closing{animation:amShut .2s cubic-bezier(.4,0,1,1) both!important}',
+    '@keyframes amPop{from{opacity:0;transform:scale(.6)}55%{opacity:1}to{opacity:1;transform:none}}',
+    '@keyframes amShut{from{opacity:1;transform:none}to{opacity:0;transform:scale(.7)}}',
+    '#floating-sheet.am-resize{transition:height .38s cubic-bezier(.32,.72,0,1)}',
+    '#floating-sheet .sheet-scroll{overflow-x:hidden}',
+    '.am-row,.am-tile,.am-site,#amenu .toggle-tile{transition:transform .18s cubic-bezier(.32,.72,0,1),background .18s}',
+    '.am-tile:active,.am-site:active,#amenu .am-page[data-page="tab"] .am-row:active,#amenu .am-page[data-page="privacy"] .am-row:active{transform:scale(.96)}',
+    '@media (prefers-reduced-motion: reduce){#floating-sheet,#floating-sheet.closing{animation-duration:.01s!important}.am-row,.am-tile,.am-site{transition:none}}'
   ].join('\n');
 
   var root, pages = {};
@@ -190,13 +202,32 @@
     return p;
   }
   var curPage = 'main';
+  var resizeTimer = null;
   function go(name, back) {
+    var sheet = document.getElementById('floating-sheet');
+    var animate = sheet && curPage !== name && sheet.offsetParent !== null && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var h0 = animate ? sheet.getBoundingClientRect().height : 0;
     curPage = name;
     Object.keys(pages).forEach(function (k) { pages[k].classList.toggle('on', k === name); pages[k].classList.toggle('back', !!back && k === name); });
     refresh();
     if (typeof positionSheet === 'function') positionSheet();
-    var sheet = document.getElementById('floating-sheet');
-    if (sheet) sheet.scrollTop = 0;
+    if (!sheet) return;
+    var sc = sheet.querySelector('.sheet-scroll');
+    if (sc) sc.scrollTop = 0;
+    sheet.scrollTop = 0;
+    // The sheet grows or shrinks to the new page's height smoothly (as an iOS sheet does), not in a jump.
+    if (animate) {
+      var h1 = sheet.getBoundingClientRect().height;
+      if (Math.abs(h1 - h0) > 2) {
+        clearTimeout(resizeTimer);
+        sheet.classList.remove('am-resize');
+        sheet.style.height = h0 + 'px';
+        void sheet.offsetHeight;
+        sheet.classList.add('am-resize');
+        sheet.style.height = h1 + 'px';
+        resizeTimer = setTimeout(function () { sheet.classList.remove('am-resize'); sheet.style.height = ''; }, 400);
+      }
+    }
   }
   function click(sel) { var e = document.querySelector('#panel-controls ' + sel) || document.querySelector(sel); if (e) e.click(); }
   function cap(text) { var c = document.createElement('div'); c.className = 'am-cap'; c.textContent = text; return c; }
@@ -341,35 +372,33 @@
   function cut(g) {
     return [].slice.call(g.querySelectorAll('.toggle-tile > span, .am-l, .cb-row .lbl')).some(function (e) { return e.offsetParent !== null && e.scrollWidth > e.clientWidth + 1; });
   }
-  function fitCols(g) {
-    if (g.offsetParent === null) return; // hidden: measured when shown
-    g.classList.remove('am-one');
-    if (cut(g)) g.classList.add('am-one');
-  }
   function spanLast() {
     shorten();
     var grids = [].slice.call(root.querySelectorAll('.grid-toggles, .am-page[data-page="tab"] .am-grp, .am-page[data-page="privacy"] .am-grp'));
-    var cbl = document.getElementById('cb-lists');
-    grids.concat(cbl ? [cbl] : []).forEach(function (g) {
-      [].slice.call(g.children).forEach(function (k) { k.classList.remove('am-span'); });
-      fitCols(g);
-    });
-    grids.forEach(function (g) {
-      var kids = [].slice.call(g.children).filter(function (k) { k.classList.remove('am-span'); return getComputedStyle(k).display !== 'none'; });
-      if (cols(g) === 2 && kids.length % 2 === 1) kids[kids.length - 1].classList.add('am-span');
-    });
-    // Filter lists: per group (between two group names).
     var cb = document.getElementById('cb-lists');
-    if (cb) {
-      var run = [];
-      var two = cols(cb) === 2;
-      var flush = function () { if (two && run.length % 2 === 1) run[run.length - 1].classList.add('am-span'); run = []; };
-      [].slice.call(cb.children).forEach(function (k) {
-        k.classList.remove('am-span');
-        if (k.classList.contains('cb-site')) flush(); else run.push(k);
-      });
-      flush();
-    }
+    if (cb) grids.push(cb);
+    grids.forEach(function (g) {
+      g.classList.remove('am-one');
+      [].slice.call(g.children).forEach(function (k) { k.classList.remove('am-span'); });
+      if (g.offsetParent === null) return; // hidden: laid out when shown
+      if (cols(g) === 2) {
+        // Runs of tiles (a filter list group, or the whole grid): a lone last tile spans the row.
+        var run = [];
+        var flush = function () { if (run.length % 2 === 1) run[run.length - 1].classList.add('am-span'); run = []; };
+        [].slice.call(g.children).forEach(function (k) {
+          if (k.classList.contains('cb-site')) flush();
+          else if (getComputedStyle(k).display !== 'none') run.push(k);
+          // A tile with a value (Playback Speed 1.0×) that does not fit half a row takes a full row.
+          if (!k.classList.contains('cb-site') && cut(k) && run[run.length - 1] === k) { run.pop(); flush(); k.classList.add('am-span'); }
+        });
+        flush();
+      }
+      // Still a name that does not fit (a wider font): one column for this grid.
+      if (cut(g)) {
+        g.classList.add('am-one');
+        [].slice.call(g.children).forEach(function (k) { k.classList.remove('am-span'); });
+      }
+    });
   }
 
   function refresh() {
@@ -419,6 +448,17 @@
     var sp = document.querySelector('#am-speed .am-v'), sb = document.getElementById('menu-speed-btn');
     if (sp && sb) sp.textContent = sb.textContent.replace(/[^0-9.×x]/g, '') || '1.0×';
   }
+
+  // A tap anywhere on a switch tile (or a filter list row) flips its switch: the tile is the touch
+  // target, not only the small switch.
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest || t.closest('.switch, select, button, input, a')) return;
+    var tile = t.closest('#amenu .toggle-tile, #cb-lists .cb-row');
+    if (!tile) return;
+    var sw = tile.querySelector('.switch');
+    if (sw) sw.click();
+  });
 
   /** Panels opened from the menu get "‹ Menu", which reopens the menu on the page they came from. */
   function returnTo(name, page) {

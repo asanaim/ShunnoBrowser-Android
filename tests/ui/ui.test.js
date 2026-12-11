@@ -288,10 +288,10 @@ async function tabGridChecks(browser, dark) {
   await page.evaluate(() => window.__androidMenu('main'));
   await page.waitForTimeout(300); // the page slide-in animation
   const mfit = await page.evaluate(() => { const s = document.getElementById('floating-sheet').getBoundingClientRect(); const rows = [...document.querySelectorAll('#amenu .am-page.on .am-row')];
-    return { bad: rows.filter(r => { const b = r.getBoundingClientRect(); return !(b.left >= s.left && b.right <= s.right + 1); }).map(r => r.textContent + Math.round(r.getBoundingClientRect().right) + '/' + Math.round(s.right)), fit: rows.every(r => { const b = r.getBoundingClientRect(); return b.left >= s.left && b.right <= s.right + 1; }), tall: rows.every(r => r.getBoundingClientRect().height >= 44), grid: [...document.querySelectorAll('#panel-controls > .card')].filter(c => c.offsetParent !== null).length,
+    return { bad: rows.filter(r => { const b = r.getBoundingClientRect(); return !(b.left >= s.left && b.right <= s.right + 1); }).map(r => r.textContent + Math.round(r.getBoundingClientRect().right) + '/' + Math.round(s.right)), fit: rows.every(r => { const b = r.getBoundingClientRect(); return b.left >= s.left && b.right <= s.right + 1; }), tall: rows.every(r => r.getBoundingClientRect().height >= 40), grid: [...document.querySelectorAll('#panel-controls > .card')].filter(c => c.offsetParent !== null).length,
       zoom: document.querySelector('#am-zoom-row .pct').textContent };
   });
-  check('menu rows fit the sheet at touch height; the old button grid is gone; zoom shows 100%', mfit.fit && mfit.tall && mfit.grid === 0 && mfit.zoom === '100%', JSON.stringify(mfit));
+  check('menu rows fit the sheet, compact but at least 40 px tall; the old button grid is gone; zoom shows 100%', mfit.fit && mfit.tall && mfit.grid === 0 && mfit.zoom === '100%', JSON.stringify(mfit));
   sent.length = 0;
   await page.evaluate(() => document.querySelector('#am-zoom-row .am-zoom button:last-child').click());
   check('Page Zoom + sends ZOOM_IN and keeps the menu open', sent.includes('ZOOM_IN') && await page.evaluate(() => activeDrawer === 'controls'), JSON.stringify(sent));
@@ -333,6 +333,11 @@ async function tabGridChecks(browser, dark) {
   await page.waitForTimeout(250);
   const oneLine = await page.evaluate(() => [...document.querySelectorAll('#amenu .am-page.on .toggle-tile > span')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
   check('Settings: every switch name fits on one line', oneLine.length === 0, JSON.stringify(oneLine));
+  sent.length = 0;
+  await page.evaluate(() => { const t = [...document.querySelectorAll('#amenu .am-page.on .toggle-tile')].find(x => x.offsetParent && x.querySelector('.switch')); t.querySelector('span').click(); });
+  check('Settings: tapping a switch tile\'s name flips its switch', sent.some(m => m.startsWith('TOGGLE_GLOBAL:')), JSON.stringify(sent));
+  const sz = await page.evaluate(() => { const r = document.getElementById('floating-sheet').getBoundingClientRect(); return { w: Math.round(r.width), anim: getComputedStyle(document.getElementById('floating-sheet')).animationName }; });
+  check('compact sheet (at most 372 px wide) with the spring open animation', sz.w <= 372 && sz.anim === 'amPop', JSON.stringify(sz));
   const menu = await page.evaluate(() => {
     const pg = document.querySelector('#amenu .am-page[data-page="settings"]');
     const keys = document.getElementById('menu-keys');
