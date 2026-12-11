@@ -1,8 +1,10 @@
 # Builds the signed release APK and attaches it to the GitHub Release for a version tag (v1.2.3).
-# Runs only when the owner pushes such a tag. Needs four repository secrets (Settings, Secrets and
+# Runs when the owner pushes such a tag, or from the Run workflow button on the Actions tab
+# (choose branch main): the button tags the main commit with v + versionName and publishes it, so
+# no git is needed. Needs four repository secrets (Settings, Secrets and
 # variables, Actions): SHUNNO_KEYSTORE_BASE64 (base64 of the .jks), SHUNNO_KEYSTORE_PASSWORD,
-# SHUNNO_KEY_ALIAS, SHUNNO_KEY_PASSWORD. Without them, or when the release already exists
-# (published by hand), the job does nothing.
+# SHUNNO_KEY_ALIAS, SHUNNO_KEY_PASSWORD. Without them a tag push does nothing and the Run button
+# fails with that message; when the release already exists (published by hand), nothing is built.
 # The asset is always named ShunnoBrowser.apk, so this link always serves the newest version:
 # https://github.com/asanaim/ShunnoBrowser-Android/releases/latest/download/ShunnoBrowser.apk
 name: Release
@@ -10,6 +12,7 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -19,6 +22,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve the version tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run this workflow from the main branch (it ran from $GITHUB_REF)."; exit 1; }
+            tag="v$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)"
+            # A tag of that name may already exist (pushed by hand); it must point at this commit.
+            existing=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>/dev/null) || existing=""
+            if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag $tag already exists on $existing, not on this commit $GITHUB_SHA."; exit 1
+            fi
+          else
+            tag="$GITHUB_REF_NAME"
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "Release tag: $tag"
+
       - name: Check signing secrets and existing release
         id: check
         env:
@@ -26,17 +49,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$KS" ]; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              echo "::error::Signing secrets are not set; nothing built (see release.yml)."; exit 1
+            fi
             echo "::notice::Signing secrets are not set; nothing built (see release.yml)."
             echo "ok=false" >> "$GITHUB_OUTPUT"
-          elif gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::notice::Release $GITHUB_REF_NAME already exists; nothing built."
+          elif gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Release $TAG already exists; nothing built."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.check.outputs.ok == 'true'
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: steps.check.outputs.ok == 'true'
@@ -53,7 +76,7 @@ jobs:
         if: steps.check.outputs.ok == 'true'
         run: |
           v=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::versionName $v does not match tag $GITHUB_REF_NAME"; exit 1; }
+          [ "v$v" = "$TAG" ] || { echo "::error::versionName $v does not match tag $TAG"; exit 1; }
 
       - name: Install Android platform 37.2
         if: steps.check.outputs.ok == 'true'
@@ -80,7 +103,7 @@ jobs:
           echo "Release APK: $size bytes"
           test "$size" -lt 1048576
           cp app/build/outputs/apk/release/app-release.apk ShunnoBrowser.apk
-          cp ShunnoBrowser.apk "ShunnoBrowser-${GITHUB_REF_NAME#v}.apk"
+          cp ShunnoBrowser.apk "ShunnoBrowser-${TAG#v}.apk"
           sha256sum ShunnoBrowser.apk > ShunnoBrowser.apk.sha256
 
       - name: Publish release
@@ -88,5 +111,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" ShunnoBrowser.apk "ShunnoBrowser-${GITHUB_REF_NAME#v}.apk" ShunnoBrowser.apk.sha256 \
-            --title "Shunno Browser ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md." --latest
+          # --target makes the tag on this commit when the Run button started the job.
+          gh release create "$TAG" ShunnoBrowser.apk "ShunnoBrowser-${TAG#v}.apk" ShunnoBrowser.apk.sha256 \
+            --target "$GITHUB_SHA" --title "Shunno Browser ${TAG#v}" --notes "See CHANGELOG.md." --latest
