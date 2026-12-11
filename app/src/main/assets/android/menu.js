@@ -106,11 +106,22 @@
     '.am-cap{margin:12px 14px 6px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}',
     // Windows cards inside the submenus: no card chrome, iOS list rows for the switches.
     '#amenu .card{background:transparent!important;border:0!important;box-shadow:none!important;padding:0 6px!important;margin:0!important}',
-    '#amenu .grid-toggles{display:block!important;border-radius:12px;background:rgba(120,120,128,.08);overflow:hidden;margin:0 0 6px}',
-    '#amenu .grid-toggles .toggle-tile{display:flex!important;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:0 12px!important;',
-    '  border:0!important;border-top:1px solid var(--border)!important;font-size:15px}',
-    '#amenu .grid-toggles .toggle-tile:first-child{border-top:0!important}',
-    '#amenu .grid-toggles .toggle-tile > span{white-space:normal!important;overflow:visible!important}',
+    '#amenu .grid-toggles{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:8px;margin:0 0 8px;background:none}',
+    '#amenu .grid-toggles .toggle-tile{display:flex!important;align-items:center;justify-content:space-between;gap:8px;min-height:52px;padding:8px 10px!important;',
+    '  border:0!important;border-radius:12px;background:rgba(120,120,128,.09)!important;font-size:13.5px;line-height:1.25;margin:0!important}',
+    '#amenu .grid-toggles .toggle-tile > span{white-space:normal!important;overflow:visible!important;min-width:0}',
+    '#amenu .grid-toggles .toggle-tile select{max-width:84px}',
+    // Tabs and Windows, Privacy and Security: actions as tiles, two per row.
+    '#amenu .am-page[data-page="tab"] .am-grp,#amenu .am-page[data-page="privacy"] .am-grp{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:8px;padding:0;margin:0 6px 8px}',
+    '#amenu .am-page[data-page="tab"] .am-grp + .am-grp,#amenu .am-page[data-page="privacy"] .am-grp + .am-grp{border-top:0;padding-top:0}',
+    '#amenu .am-page[data-page="tab"] .am-row,#amenu .am-page[data-page="privacy"] .am-row{gap:10px;min-height:52px;padding:0 10px;border-radius:12px;background:rgba(120,120,128,.09);font-size:14px}',
+    '#amenu .am-page[data-page="tab"] .am-row:active,#amenu .am-page[data-page="privacy"] .am-row:active{background:rgba(120,120,128,.2)}',
+    '#amenu .am-page[data-page="tab"] .am-row .am-l,#amenu .am-page[data-page="privacy"] .am-row .am-l{padding:6px 0}',
+    '#amenu .am-page[data-page="tab"] .am-row .am-chev,#amenu .am-page[data-page="privacy"] .am-row .am-chev{display:none}',
+    '#amenu .am-page[data-page="tab"] .am-row .am-v{font-size:13px}',
+    // A lone last tile spans the row (no hole in the grid).
+    // (By script, spanLast: hidden tiles such as Auto-PiP would upset a CSS :nth-child count.)
+    '#amenu .am-span{grid-column:1/-1}',
     // Settings: the sections that are now rows of the main list are hidden in the Windows card.
     '#amenu .am-hide{display:none!important}',
     // Hidden on Android (two rules: a WebView without :has() drops only the second).
@@ -283,9 +294,19 @@
     return true;
   }
 
+  /** In each two column grid of the submenus, a lone last visible tile spans the row. */
+  function spanLast() {
+    var grids = [].slice.call(root.querySelectorAll('.grid-toggles, .am-page[data-page="tab"] .am-grp, .am-page[data-page="privacy"] .am-grp'));
+    grids.forEach(function (g) {
+      var kids = [].slice.call(g.children).filter(function (k) { k.classList.remove('am-span'); return getComputedStyle(k).display !== 'none'; });
+      if (kids.length % 2 === 1) kids[kids.length - 1].classList.add('am-span');
+    });
+  }
+
   function refresh() {
     var s = st();
     if (!root || !s) return;
+    spanLast();
     var z = document.querySelector('#am-zoom-row .pct');
     if (z) z.textContent = Math.round((s.active_zoom || 1) * 100) + '%';
     var url = s.active_url || '';

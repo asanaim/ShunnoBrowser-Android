@@ -268,7 +268,8 @@ async function tabGridChecks(browser, dark) {
   sent.length = 0;
   await page.click('#btn-controls');
   await page.waitForTimeout(400);
-  check('the menu button in the address pill opens the menu', sent.includes('DRAWER_OPEN:controls'), JSON.stringify(sent));
+  check('the menu button keeps Shunno\'s three dots', await page.evaluate(() => document.querySelectorAll('#btn-controls svg circle').length === 3));
+  check('the menu button opens the menu', sent.includes('DRAWER_OPEN:controls'), JSON.stringify(sent));
   check('Windows folder path is replaced in UI text', await page.evaluate(() => !document.body.innerText.includes('LOCALAPPDATA')));
   await page.screenshot({ path: path.join(out, 'phone-light-controls.png') });
   // The page menu: Shunno's layout (site card, action tiles, grouped lists), not a copy of Safari's list.
@@ -297,6 +298,10 @@ async function tabGridChecks(browser, dark) {
   await page.evaluate(() => window.__androidMenu('tab'));
   const tabRows = await rowsOf('tab');
   check('Tabs and Windows submenu', JSON.stringify(tabRows) === JSON.stringify(['New Tab', 'New Private Tab', 'New Window', 'Window Beside', 'Reopen Closed Tab', 'Split View', 'Sleep Background Tabs', 'Playback Speed', 'Save Page Offline', 'Save as PDF', 'Command Palette']), JSON.stringify(tabRows));
+  const tabCols = await page.evaluate(() => { const r = [...document.querySelectorAll('#amenu .am-page[data-page="tab"] .am-row')];
+    return { cols: new Set(r.map(t => Math.round(t.getBoundingClientRect().left))).size, cut: r.filter(t => { const l = t.querySelector('.am-l'); return l.scrollWidth > l.clientWidth + 1; }).length }; });
+  check('Tabs and Windows: actions two per row, no label cut off', tabCols.cols === 2 && tabCols.cut === 0, JSON.stringify(tabCols));
+  await page.screenshot({ path: path.join(out, 'phone-light-menu-tabs.png') });
   await page.evaluate(() => window.__androidMenu('privacy'));
   const priv = await page.evaluate(() => ({ rows: [...document.querySelectorAll('#amenu .am-page[data-page="privacy"] .am-row .am-l')].map(e => e.textContent),
     site: !!document.querySelector('#amenu .am-page[data-page="privacy"] #site-toggles-grid .toggle-tile') }));
@@ -309,12 +314,13 @@ async function tabGridChecks(browser, dark) {
     const tiles = [...pg.querySelectorAll('#global-toggles-grid .toggle-tile')].filter(t => t.offsetParent !== null);
     return { reset: [...pg.querySelectorAll('button')].some(b => b.offsetParent !== null && /Reset/.test(b.textContent)), keysShown: keys && getComputedStyle(keys).display !== 'none',
       ext: !!document.querySelector('#panel-controls [onclick*="toggleDrawer(\'extensions\'"]:not([style*="none"])') && [...document.querySelectorAll('#panel-controls [onclick*="toggleDrawer(\'extensions\'"]')].some(e => e.offsetParent !== null),
-      oneCol: tiles.length > 5 && tiles.every(t => Math.abs(t.getBoundingClientRect().left - tiles[0].getBoundingClientRect().left) < 2),
+      cols: tiles.length > 5 ? new Set(tiles.map(t => Math.round(t.getBoundingClientRect().left))).size : 0,
+      tabCols: new Set([...document.querySelectorAll('#amenu .am-page[data-page="tab"] .am-row')].map(t => Math.round(t.getBoundingClientRect().left))).size,
       cut: tiles.filter(t => { const sp = t.querySelector('span'); return sp && sp.scrollWidth > sp.clientWidth + 1; }).length,
       pip: tiles.some(t => /PiP/.test(t.textContent)),
       pcText: /this PC|Windows Hello|Ctrl\+Alt\+N|Win\+Shift|Little Window|Shift-Click/.test(document.body.innerText) };
   });
-  check('Settings submenu: switches in one column, none cut off, no PiP switch', menu.oneCol && menu.cut === 0 && !menu.pip, JSON.stringify(menu));
+  check('Settings submenu: switches two per row on a phone, none cut off, no PiP switch', menu.cols === 2 && menu.cut === 0 && !menu.pip, JSON.stringify(menu));
   check('menu has no Extensions button on Android', !menu.ext);
   check('Reset Settings is in Settings', menu.reset);
   check('shortcut list hidden without a hardware keyboard', !menu.keysShown);

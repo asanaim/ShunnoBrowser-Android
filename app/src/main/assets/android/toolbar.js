@@ -9,7 +9,7 @@
 //
 // Loaded after adapter.js and tabgrid.js on the toolbar page (windows/chrome.html, used unchanged).
 // The Windows buttons are moved, not copied, so their handlers and state updates keep working:
-//   - the "…" menu button (#btn-controls) goes to the right end, with a page menu glyph;
+//   - the "…" menu button (#btn-controls) goes to the right end (Shunno's three dots);
 //   - Reload goes to the pill's right end;
 //   - Forward shows only when the page can go forward (state.can_go_forward);
 //   - Downloads shows only while downloads run (its progress ring);
@@ -72,7 +72,6 @@
   ].join('\n');
 
   var GLYPH = {
-    menu: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h8"/></svg>',
     lock: '<svg viewBox="0 0 12 14" fill="currentColor"><path d="M3 6V4.5a3 3 0 0 1 6 0V6h.5A1.5 1.5 0 0 1 11 7.5v5A1.5 1.5 0 0 1 9.5 14h-7A1.5 1.5 0 0 1 1 12.5v-5A1.5 1.5 0 0 1 2.5 6zm1.5 0h3V4.5a1.5 1.5 0 0 0-3 0z"/></svg>'
   };
 
@@ -99,7 +98,6 @@
     if (fwd) { fwd.id = 'btn-forward'; fwd.setAttribute('aria-label', 'Forward'); fwd.classList.add('gone'); }
 
     // Reload at the pill's end; the search engine stays at its start.
-    ctl.innerHTML = GLYPH.menu;
     ctl.title = 'Menu';
     ctl.setAttribute('aria-label', 'Menu');
     cap.appendChild(rel);

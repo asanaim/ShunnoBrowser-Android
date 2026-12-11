@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.8 (2026-12-11)
+
+### Changed
+- The menu button has Shunno's three dots again.
+- Submenus as tiles, two per row (three when the menu is wide enough): Settings switches, Tabs and
+  Windows actions, Privacy and Security actions and this site's switches. A lone last tile spans
+  the row.
+
 ## 1.1.7 (2026-12-11)
 
 ### Changed
