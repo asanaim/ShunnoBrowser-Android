@@ -39,7 +39,7 @@ Windows behaviour is reproduced. **Adapted** means Android needs a different mec
 | Full screen | Same | |
 | Print to PDF | Same | Android print dialog, Save as PDF |
 | Capture screenshot | Adapted | Visible area, saved to Pictures/Shunno |
-| Save page as HTML | Same | Download/Shunno |
+| Save page as HTML | Same | Download (or the chosen folder inside it) |
 | Dark mode (UI and prefers-color-scheme) | Same | |
 | Darken all sites | Same | Algorithmic darkening (needs a recent WebView) |
 | Set as default browser | Same | Android default browser request |

@@ -77,6 +77,10 @@
     '.am-head h3{margin:0;text-align:center;font-size:16px;font-weight:600}',
     '.am-head .am-back{display:flex;align-items:center;gap:4px;height:36px;padding:0 8px;border:0;background:transparent;color:var(--blue);font:inherit;font-size:16px;cursor:pointer}',
     '.am-head .am-back svg{width:9px;height:15px}',
+    // "‹ Menu" on panels opened from the menu (Downloads, Bookmarks, Content Blocker, ...).
+    '.am-ret{display:none;align-items:center;gap:4px;height:34px;margin:-6px 0 2px -6px;padding:0 6px;border:0;background:transparent;color:var(--blue);font:inherit;font-size:15px;cursor:pointer}',
+    '.am-ret svg{width:9px;height:15px}',
+    '.am-from > .am-ret{display:inline-flex}',
     // Site card, action tiles, inset groups (iOS Settings), switch.
     '#amenu .am-page[data-page="main"] .am-grp{border-radius:14px;background:rgba(120,120,128,.09);padding:0;margin:8px 4px 0;overflow:hidden}',
     '#amenu .am-page[data-page="main"] .am-grp + .am-grp{border-top:0;padding-top:0}',
@@ -106,17 +110,30 @@
     '.am-cap{margin:12px 14px 6px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}',
     // Windows cards inside the submenus: no card chrome, iOS list rows for the switches.
     '#amenu .card{background:transparent!important;border:0!important;box-shadow:none!important;padding:0 6px!important;margin:0!important}',
-    '#amenu .grid-toggles{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:8px;margin:0 0 8px;background:none}',
-    '#amenu .grid-toggles .toggle-tile{display:flex!important;align-items:center;justify-content:space-between;gap:8px;min-height:52px;padding:8px 10px!important;',
-    '  border:0!important;border-radius:12px;background:rgba(120,120,128,.09)!important;font-size:13.5px;line-height:1.25;margin:0!important}',
-    '#amenu .grid-toggles .toggle-tile > span{white-space:normal!important;overflow:visible!important;min-width:0}',
+    // Sheets as wide as the screen allows (up to 560 px), so two columns keep each name on one line.
+    '#floating-sheet{width:min(560px,calc(100vw - 24px))!important;max-width:none!important}',
+    '#amenu .grid-toggles{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(max(160px,calc(50% - 4px)),1fr));gap:8px;margin:0 0 8px;background:none}',
+    '#amenu .grid-toggles .toggle-tile{display:flex!important;align-items:center;justify-content:space-between;gap:6px;min-height:46px;padding:6px 8px 6px 10px!important;',
+    '  border:0!important;border-radius:12px;background:rgba(120,120,128,.09)!important;font-size:13px;line-height:1.25;margin:0!important}',
+    '#amenu .grid-toggles .toggle-tile > span{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis;min-width:0}',
+    // The emoji before each name: kept where there is room, left out on a phone so the name fits.
+    '#amenu .toggle-tile .em{font-style:normal;margin-right:5px}',
+    '@media (max-width:520px){#amenu .toggle-tile .em{display:none}}',
     '#amenu .grid-toggles .toggle-tile select{max-width:84px}',
     // Tabs and Windows, Privacy and Security: actions as tiles, two per row.
-    '#amenu .am-page[data-page="tab"] .am-grp,#amenu .am-page[data-page="privacy"] .am-grp{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:8px;padding:0;margin:0 6px 8px}',
+    '#amenu .am-page[data-page="tab"] .am-grp,#amenu .am-page[data-page="privacy"] .am-grp{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(150px,calc(50% - 4px)),1fr));gap:8px;padding:0;margin:0 6px 8px}',
     '#amenu .am-page[data-page="tab"] .am-grp + .am-grp,#amenu .am-page[data-page="privacy"] .am-grp + .am-grp{border-top:0;padding-top:0}',
     '#amenu .am-page[data-page="tab"] .am-row,#amenu .am-page[data-page="privacy"] .am-row{gap:10px;min-height:52px;padding:0 10px;border-radius:12px;background:rgba(120,120,128,.09);font-size:14px}',
     '#amenu .am-page[data-page="tab"] .am-row:active,#amenu .am-page[data-page="privacy"] .am-row:active{background:rgba(120,120,128,.2)}',
-    '#amenu .am-page[data-page="tab"] .am-row .am-l,#amenu .am-page[data-page="privacy"] .am-row .am-l{padding:6px 0}',
+    '#amenu .am-page[data-page="tab"] .am-row .am-l,#amenu .am-page[data-page="privacy"] .am-row .am-l{padding:6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '#amenu .am-page[data-page="tab"] .am-row,#amenu .am-page[data-page="privacy"] .am-row{min-height:46px}',
+    // Content Blocker: the filter lists two per row, the group names across.
+    '#cb-lists{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(230px,calc(50% - 3px)),1fr));column-gap:6px;padding:2px 0 6px}',
+    '#cb-lists .cb-site{grid-column:1/-1}',
+    // Bookmarks and History: the Windows library is 340 px wide; here it fills the sheet.
+    '#panel-bookmarks .lib{width:auto}',
+    '#cb-lists .cb-row{min-height:36px;font-size:12.5px;padding:3px 8px}',
+    '#cb-lists .cb-row.am-span{grid-column:1/-1}',
     '#amenu .am-page[data-page="tab"] .am-row .am-chev,#amenu .am-page[data-page="privacy"] .am-row .am-chev{display:none}',
     '#amenu .am-page[data-page="tab"] .am-row .am-v{font-size:13px}',
     // A lone last tile spans the row (no hole in the grid).
@@ -170,7 +187,9 @@
     root.appendChild(p);
     return p;
   }
+  var curPage = 'main';
   function go(name, back) {
+    curPage = name;
     Object.keys(pages).forEach(function (k) { pages[k].classList.toggle('on', k === name); pages[k].classList.toggle('back', !!back && k === name); });
     refresh();
     if (typeof positionSheet === 'function') positionSheet();
@@ -253,7 +272,7 @@
     ));
     tab.appendChild(grp(
       row('split', 'Split View', function () { close(); msg('TOGGLE_SPLIT_VIEW'); }),
-      row('sleep', 'Sleep Background Tabs', function () { msg('SLEEP_INACTIVE_TABS'); close(); }),
+      row('sleep', 'Sleep Other Tabs', function () { msg('SLEEP_INACTIVE_TABS'); close(); }),
       row('speed', 'Playback Speed', function () { if (typeof cycleSpeed === 'function') cycleSpeed(); refresh(); }, { value: true, id: 'am-speed' })
     ));
     tab.appendChild(grp(
@@ -268,7 +287,7 @@
     var siteCard = siteGrid && siteGrid.closest('.card');
     var priv = page('privacy', 'Privacy and Security');
     priv.appendChild(grp(
-      row('shield', 'Ad Blocker and Filter Lists', function () { click('[onclick*="toggleDrawer(\'blocker\'"]'); }, { sub: true }),
+      row('shield', 'Content Blocker', function () { click('[onclick*="toggleDrawer(\'blocker\'"]'); }, { sub: true }),
       row('lock', 'Site Permissions', function () { click('[onclick*="toggleDrawer(\'permissions\'"]'); }, { sub: true }),
       row('key', 'Passwords', function () { click('[onclick*="toggleDrawer(\'passwords\'"]'); }, { sub: true })
     ));
@@ -294,13 +313,48 @@
     return true;
   }
 
+  // Shorter names for the switch tiles, so each fits on one line beside its switch. (The Windows
+  // names too: this runs before adapter.js renames them.)
+  var SHORT = [[/Accelerate Downloads/, 'Faster Downloads'], [/Links in (Little Window|Window Beside)/, 'Open Links Beside'], [/Link Preview \(Peek\)|Shift-Click Peek/, 'Link Preview'], [/Darken All Sites/, 'Darken Sites']];
+  function shorten() {
+    [].slice.call(root.querySelectorAll('.grid-toggles .toggle-tile > span')).forEach(function (sp) {
+      if (sp.querySelector('.em')) return;
+      var t = sp.textContent.trim();
+      for (var i = 0; i < SHORT.length; i++) if (SHORT[i][0].test(t)) { t = t.replace(SHORT[i][0], SHORT[i][1]); break; }
+      var m = /^([^A-Za-z0-9]+?)\s+(\S.*)$/.exec(t);
+      sp.textContent = '';
+      if (m) {
+        var em = document.createElement('i');
+        em.className = 'em';
+        em.setAttribute('aria-hidden', 'true');
+        em.textContent = m[1];
+        sp.appendChild(em);
+        t = m[2];
+      }
+      sp.appendChild(document.createTextNode(t));
+    });
+  }
+  function cols(g) { return getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length; }
   /** In each two column grid of the submenus, a lone last visible tile spans the row. */
   function spanLast() {
+    shorten();
     var grids = [].slice.call(root.querySelectorAll('.grid-toggles, .am-page[data-page="tab"] .am-grp, .am-page[data-page="privacy"] .am-grp'));
     grids.forEach(function (g) {
       var kids = [].slice.call(g.children).filter(function (k) { k.classList.remove('am-span'); return getComputedStyle(k).display !== 'none'; });
-      if (kids.length % 2 === 1) kids[kids.length - 1].classList.add('am-span');
+      if (cols(g) === 2 && kids.length % 2 === 1) kids[kids.length - 1].classList.add('am-span');
     });
+    // Filter lists: per group (between two group names).
+    var cb = document.getElementById('cb-lists');
+    if (cb) {
+      var run = [];
+      var two = cols(cb) === 2;
+      var flush = function () { if (two && run.length % 2 === 1) run[run.length - 1].classList.add('am-span'); run = []; };
+      [].slice.call(cb.children).forEach(function (k) {
+        k.classList.remove('am-span');
+        if (k.classList.contains('cb-site')) flush(); else run.push(k);
+      });
+      flush();
+    }
   }
 
   function refresh() {
@@ -351,14 +405,44 @@
     if (sp && sb) sp.textContent = sb.textContent.replace(/[^0-9.×x]/g, '') || '1.0×';
   }
 
+  /** Panels opened from the menu get "‹ Menu", which reopens the menu on the page they came from. */
+  function returnTo(name, page) {
+    [].slice.call(document.querySelectorAll('.am-from')).forEach(function (p) { p.classList.remove('am-from'); });
+    if (!name || !page) return;
+    var panel = document.getElementById('panel-' + name);
+    if (!panel) return;
+    var b = panel.querySelector(':scope > .am-ret');
+    if (!b) {
+      b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'am-ret';
+      b.innerHTML = ICON.back + 'Menu';
+      b.onclick = function (e) {
+        e.stopPropagation();
+        var to = b.dataset.page || 'main';
+        if (typeof toggleDrawer === 'function') toggleDrawer('controls', document.getElementById('btn-controls'));
+        go(to, true);
+      };
+      panel.insertBefore(b, panel.firstChild);
+    }
+    b.dataset.page = page;
+    panel.classList.add('am-from');
+  }
+
   function hook() {
     if (!build()) return;
     var td = window.toggleDrawer;
     if (typeof td === 'function' && !td.__amenu) {
       var g = function (name) {
-        var opening = name === 'controls' && (typeof activeDrawer === 'undefined' || activeDrawer !== 'controls');
+        var prev = typeof activeDrawer === 'undefined' ? null : activeDrawer;
+        var from = curPage;
+        var opening = name === 'controls' && prev !== 'controls';
         var r = td.apply(this, arguments);
         if (opening) go('main');
+        var now = typeof activeDrawer === 'undefined' ? null : activeDrawer;
+        returnTo(now, prev === 'controls' && now && now !== 'controls' ? from : null);
+        // Grids in a hidden panel measure as one column: lay out the spans again now it shows.
+        setTimeout(function () { try { spanLast(); } catch (e) {} }, 0);
         return r;
       };
       g.__amenu = true;

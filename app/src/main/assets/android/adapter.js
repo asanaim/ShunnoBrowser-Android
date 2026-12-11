@@ -129,13 +129,20 @@
     [/Little Shunno Window \(Ctrl\+Alt\+N\)/g, 'Window Beside (split screen)'],
     [/Links in Little Window/g, 'Links in Window Beside'],
     [/Shift-Click Peek/g, 'Link Preview (Peek)'],
+    // Desktop instructions in panels: there is no star in the address field and no right click.
+    [/Press ★ in the address field or Ctrl\+D to add the page you are on\./g, 'Tap Bookmark in the menu to add the page you are on.'],
+    [/Turn the blocker off for one site with Ad Blocker in Site Controls\./g, 'Turn the blocker off for one site with Ad Blocker in Privacy and Security.'],
+    [/Little Shunno asks in its own bar\./g, 'Window Beside asks in its own bar.'],
+    // Keyboard hints such as " (Ctrl+N)" in visible text (Command Palette): a phone has no keys;
+    // the hardware keyboard list in Settings shows them when a keyboard is attached.
+    [/ \((?:Ctrl|Alt|Shift)\+[^)]*\)/g, ''],
     // Downloads empty state: a phone has no hover; a tap over a video shows its download button.
     [/^Hover a video or file to download it/, 'Tap a video or file to download it']
   ];
   // Attributes with Windows text (placeholders and tooltips).
   function fixAttrs(root) {
     var dl = root.querySelector && root.querySelector('#custom-dl-dir-input');
-    if (dl) dl.placeholder = 'Shunno';
+    if (dl) dl.placeholder = 'folder (optional)';
     var lit = root.querySelector && root.querySelector('[onclick*="LITTLE_OPEN"][title*="Ctrl+Alt+N"]');
     if (lit) lit.title = 'A second Shunno window beside this one (split screen)';
   }
@@ -377,13 +384,13 @@
     var f = el('div', 'dlc-folder');
     f.appendChild(el('span', 'dlc-pre', 'Save to  Download /'));
     if (dir) {
-      dir.placeholder = 'Shunno';
+      dir.placeholder = 'folder (optional)';
       dir.setAttribute('aria-label', 'Folder inside Download');
       dir.addEventListener('keydown', function (e) { if (e.key === 'Enter' && typeof applyCustomDlDir === 'function') { applyCustomDlDir(); dir.blur(); } });
       f.appendChild(dir);
     }
     if (setDir) { setDir.textContent = 'Set'; setDir.className = 'pill-btn'; f.appendChild(setDir); }
-    if (resetDir) { resetDir.textContent = '↺'; resetDir.className = 'pill-btn dlc-reset'; resetDir.title = 'Back to Download/Shunno'; resetDir.setAttribute('aria-label', 'Back to Download/Shunno'); f.appendChild(resetDir); }
+    if (resetDir) { resetDir.textContent = '↺'; resetDir.className = 'pill-btn dlc-reset'; resetDir.title = 'Back to the Download folder'; resetDir.setAttribute('aria-label', 'Back to the Download folder'); f.appendChild(resetDir); }
     root.appendChild(f);
 
     var foot = el('div', 'dlc-foot');
@@ -455,8 +462,10 @@
 
   // Bottom toolbar: the Windows code hangs popovers under their button; here they open above it.
   function bottomPlace() {
-    if (!bottom) return;
     var sheet = document.getElementById('floating-sheet');
+    // Bar moved back to the top: drop the bottom anchoring, or the sheet would stretch from under
+    // the bar to its old bottom edge (a full height sheet, mostly empty).
+    if (!bottom) { if (sheet && sheet.style.bottom) { sheet.style.bottom = ''; } return; }
     if (sheet && typeof activeDrawer !== 'undefined' && activeDrawer) {
       var anchor = (typeof drawerAnchor !== 'undefined' && drawerAnchor && drawerAnchor.isConnected) ? drawerAnchor : (typeof defaultAnchorFor === 'function' ? defaultAnchorFor(activeDrawer) : null);
       if (anchor) {
@@ -469,8 +478,8 @@
     }
   }
   function bottomAsk() {
-    if (!bottom) return;
     var scrim = document.getElementById('ask-scrim'), card = document.getElementById('ask-card'), btn = document.getElementById('btn-bookmark');
+    if (!bottom) { if (card && card.style.bottom) card.style.bottom = ''; return; }
     if (!scrim || !card || !scrim.classList.contains('anchored')) return;
     // Same anchor as the Windows code: the bookmark button when shown, otherwise the address field
     // (New Tab page, "Add to Favorites"), whose hidden button would measure as 0 and put the card

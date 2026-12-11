@@ -822,6 +822,9 @@ open class MainActivity : Activity() {
     }
 
     /** Closes every normal (or every private) tab; a New Tab stays when nothing else would. */
+    /** Where new files go, for messages: "Download" or "Download/<folder>". */
+    private fun downloadsPlace(): String = "Download" + (app.store.global.customDownloadsDir?.let { "/$it" } ?: "")
+
     private fun closeAllTabs(private: Boolean) {
         if (tabs.none { it.incognito == private }) return
         if (tabs.all { it.incognito == private }) newTab(Store.NEWTAB, incognito = false, at = tabs.size)
@@ -1772,7 +1775,7 @@ open class MainActivity : Activity() {
             msg.startsWith("OFFLINE_HTML:") -> if (pendingOffline.remove(t.id)) json(msg)?.let { v ->
                 val title = v.optString("title").ifBlank { "snapshot" }
                 val uri = app.downloads.saveGenerated(FileNames.sanitize(title.replace(' ', '_') + ".html"), "text/html", v.optString("html").toByteArray())
-                menuNote = if (uri != null) "Page saved to Download/Shunno." else "Could not save the page."
+                menuNote = if (uri != null) "Page saved to ${downloadsPlace()}." else "Could not save the page."
             }
             msg.startsWith("GRAB_RESULTS:") -> if (pendingGrabs.remove(t.id)) {
                 runCatching { JSONArray(msg.substringAfter(':')) }.getOrNull()?.let { a ->
@@ -2250,7 +2253,7 @@ open class MainActivity : Activity() {
             cmd.startsWith("SET_DOWNLOAD_DIR:") -> {
                 g.customDownloadsDir = arg(cmd).trim().ifEmpty { null }?.let { FileNames.sanitize(it.substringAfterLast('\\').substringAfterLast('/')) }
                 app.store.saveGlobal()
-                menuNote = "New downloads go to Download/${g.customDownloadsDir ?: "Shunno"}."
+                menuNote = "New downloads go to ${downloadsPlace()}."
             }
             cmd == "EXPORT_DL_CSV" -> app.downloads.exportCsv()?.let { open(Intent(Intent.ACTION_VIEW).setDataAndType(it, "text/csv").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
             cmd == "CLEAR_COMPLETED_DL" || cmd == "CLEAR_FINISHED_DL" -> app.downloads.clearFinished()
@@ -2480,7 +2483,7 @@ open class MainActivity : Activity() {
             else -> {
                 val req = android.app.DownloadManager.Request(Uri.parse(url))
                     .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "Shunno/" + FileNames.resolve(url, cd, mime) { null })
+                    .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, (app.store.global.customDownloadsDir?.let { "$it/" } ?: "") + FileNames.resolve(url, cd, mime) { null })
                 cookiesFor(t).getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
                 ua?.let { req.addRequestHeader("User-Agent", it) }
                 getSystemService(android.app.DownloadManager::class.java).enqueue(req)
@@ -2502,7 +2505,7 @@ open class MainActivity : Activity() {
         }
         val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
         app.downloads.saveGenerated(if (ext != null) "download.$ext" else "download", mime, bytes)
-        menuNote = "Saved to Download/Shunno."
+        menuNote = "Saved to ${downloadsPlace()}."
     }
 
     private fun onQueueFinished() {

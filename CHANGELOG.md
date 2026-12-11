@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.1.9 (2026-12-11)
+
+### Changed
+- Downloads are saved straight to the Download folder (before: Download/Shunno). A folder inside
+  Download can still be set in the download settings.
+- Menu sheets are as wide as the screen allows (up to 560 px). Switch and action tiles are two per
+  row where the names fit on one line, one per row on narrow phones; every name is on one line.
+  Shorter names on the tiles: Faster Downloads, Open Links Beside, Link Preview, Darken Sites,
+  Sleep Other Tabs, Content Blocker. The emoji before switch names are left out on phones.
+- Content Blocker: filter lists two per row where they fit; a lone list spans the row.
+- Panels opened from the menu (Downloads, Bookmarks and History, Content Blocker, Site
+  Permissions, Passwords) have "‹ Menu", back to the menu page they came from.
+- Bookmarks and History fills the sheet's width.
+- Desktop wording replaced: the empty Bookmarks list no longer points to a star in the address
+  field or Ctrl+D; the Content Blocker and Site Permissions notes name the Android places;
+  keyboard hints such as "(Ctrl+N)" are left out of visible text.
+
+### Fixed
+- After moving the bar from the bottom back to the top, every sheet (menu, Downloads, Bookmarks)
+  stretched to the bottom of the screen, mostly empty.
+- Lone last tiles were placed wrongly when a hidden switch (Auto-PiP) was in the grid.
+
 ## 1.1.8 (2026-12-11)
 
 ### Changed

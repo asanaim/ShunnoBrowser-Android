@@ -297,7 +297,7 @@ async function tabGridChecks(browser, dark) {
   check('Page Zoom + sends ZOOM_IN and keeps the menu open', sent.includes('ZOOM_IN') && await page.evaluate(() => activeDrawer === 'controls'), JSON.stringify(sent));
   await page.evaluate(() => window.__androidMenu('tab'));
   const tabRows = await rowsOf('tab');
-  check('Tabs and Windows submenu', JSON.stringify(tabRows) === JSON.stringify(['New Tab', 'New Private Tab', 'New Window', 'Window Beside', 'Reopen Closed Tab', 'Split View', 'Sleep Background Tabs', 'Playback Speed', 'Save Page Offline', 'Save as PDF', 'Command Palette']), JSON.stringify(tabRows));
+  check('Tabs and Windows submenu', JSON.stringify(tabRows) === JSON.stringify(['New Tab', 'New Private Tab', 'New Window', 'Window Beside', 'Reopen Closed Tab', 'Split View', 'Sleep Other Tabs', 'Playback Speed', 'Save Page Offline', 'Save as PDF', 'Command Palette']), JSON.stringify(tabRows));
   const tabCols = await page.evaluate(() => { const r = [...document.querySelectorAll('#amenu .am-page[data-page="tab"] .am-row')];
     return { cols: new Set(r.map(t => Math.round(t.getBoundingClientRect().left))).size, cut: r.filter(t => { const l = t.querySelector('.am-l'); return l.scrollWidth > l.clientWidth + 1; }).length }; });
   check('Tabs and Windows: actions two per row, no label cut off', tabCols.cols === 2 && tabCols.cut === 0, JSON.stringify(tabCols));
@@ -305,9 +305,28 @@ async function tabGridChecks(browser, dark) {
   await page.evaluate(() => window.__androidMenu('privacy'));
   const priv = await page.evaluate(() => ({ rows: [...document.querySelectorAll('#amenu .am-page[data-page="privacy"] .am-row .am-l')].map(e => e.textContent),
     site: !!document.querySelector('#amenu .am-page[data-page="privacy"] #site-toggles-grid .toggle-tile') }));
-  check('Privacy and Security: blocker, permissions, passwords, then this site\'s switches', JSON.stringify(priv.rows) === JSON.stringify(['Ad Blocker and Filter Lists', 'Site Permissions', 'Passwords']) && priv.site, JSON.stringify(priv));
+  check('Privacy and Security: blocker, permissions, passwords, then this site\'s switches', JSON.stringify(priv.rows) === JSON.stringify(['Content Blocker', 'Site Permissions', 'Passwords']) && priv.site, JSON.stringify(priv));
+  // Panels opened from the menu have "‹ Menu", which goes back to the page they came from.
+  await page.evaluate(() => [...document.querySelectorAll('#amenu .am-page.on .am-row')].find(r => r.textContent.includes('Content Blocker')).click());
+  await page.waitForTimeout(300);
+  const ret = await page.evaluate(() => { const b = document.querySelector('#panel-blocker > .am-ret'); return { drawer: activeDrawer, shown: !!b && b.offsetParent !== null }; });
+  await page.evaluate(() => document.querySelector('#panel-blocker > .am-ret').click());
+  await page.waitForTimeout(300);
+  const back = await page.evaluate(() => ({ drawer: activeDrawer, page: document.querySelector('#amenu .am-page.on').dataset.page }));
+  check('Content Blocker opened from the menu shows "‹ Menu", which returns to Privacy and Security', ret.drawer === 'blocker' && ret.shown && back.drawer === 'controls' && back.page === 'privacy', JSON.stringify({ ret, back }));
+  await page.evaluate(() => closeDrawer());
+  await page.waitForTimeout(350);
+  await page.evaluate(() => toggleDrawer('blocker'));
+  await page.waitForTimeout(300);
+  check('Content Blocker opened elsewhere has no "‹ Menu"', await page.evaluate(() => { const b = document.querySelector('#panel-blocker > .am-ret'); return activeDrawer === 'blocker' && (!b || b.offsetParent === null); }));
+  await page.evaluate(() => { closeDrawer(); });
+  await page.waitForTimeout(350);
+  await page.evaluate(() => { toggleDrawer('controls', document.getElementById('btn-controls')); });
+  await page.waitForTimeout(300);
   await page.evaluate(() => window.__androidMenu('settings'));
   await page.waitForTimeout(250);
+  const oneLine = await page.evaluate(() => [...document.querySelectorAll('#amenu .am-page.on .toggle-tile > span')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
+  check('Settings: every switch name fits on one line', oneLine.length === 0, JSON.stringify(oneLine));
   const menu = await page.evaluate(() => {
     const pg = document.querySelector('#amenu .am-page[data-page="settings"]');
     const keys = document.getElementById('menu-keys');
@@ -419,6 +438,19 @@ async function tabGridChecks(browser, dark) {
   await page.evaluate(() => window.__androidBar(false));
   await page.waitForTimeout(200);
   check('top mode restores the toolbar at the top', await page.evaluate(() => Math.round(document.querySelector('.chrome-shell').getBoundingClientRect().top) === 0));
+  // Bug in 1.1.8: the bottom anchoring stayed after moving the bar back up, so the sheet stretched
+  // to the bottom of the screen (a full height sheet, mostly empty).
+  await page.evaluate(() => { closeDrawer(); });
+  await page.waitForTimeout(350);
+  await page.evaluate(() => toggleDrawer('downloads', document.getElementById('btn-downloads')));
+  await page.waitForTimeout(400);
+  const fit = await page.evaluate(() => { const sh = document.getElementById('floating-sheet'), r = sh.getBoundingClientRect(), sc = sh.querySelector('.sheet-scroll');
+    return { bottomStyle: sh.style.bottom, h: Math.round(r.height), content: Math.round(sc.scrollHeight), vh: innerHeight }; });
+  check('after moving the bar back to the top, a sheet is as tall as its content (not stretched to the screen bottom)', !fit.bottomStyle && fit.h <= fit.content + 30 && fit.h < fit.vh - 150, JSON.stringify(fit));
+  await page.evaluate(() => { closeDrawer(); });
+  await page.waitForTimeout(350);
+  await page.evaluate(() => toggleDrawer('controls', document.getElementById('btn-controls')));
+  await page.waitForTimeout(400);
   await page.evaluate(() => window.__androidMenu('settings'));
   await page.waitForTimeout(250);
   sent.length = 0;

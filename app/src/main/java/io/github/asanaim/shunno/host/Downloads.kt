@@ -152,7 +152,7 @@ class DlTask(
 /**
  * The Windows download engine semantics on Android: queue with a concurrency limit, schedules,
  * a global speed limit, multi connection HTTP, HLS and DASH (merged with MediaMuxer, no FFmpeg),
- * duplicate checks, and a saved queue without cookies. Files go to Download/Shunno via MediaStore.
+ * duplicate checks, and a saved queue without cookies. Files go to Download (or the folder chosen inside it) via MediaStore.
  */
 class Downloads(private val context: Context, private val store: Store, private val scope: CoroutineScope, private val onChange: () -> Unit) {
     private val lock = Any()
@@ -383,7 +383,7 @@ class Downloads(private val context: Context, private val store: Store, private 
 
     fun isKnownPath(path: String) = synchronized(lock) { tasks.any { it.savedPath == path } }
 
-    /** EXPORT_DL_CSV: the download list as CSV in Download/Shunno. Returns the file URI. */
+    /** EXPORT_DL_CSV: the download list as CSV in the download folder. Returns the file URI. */
     fun exportCsv(): Uri? {
         fun q(s: String?) = "\"" + (s ?: "").replace("\"", "\"\"") + "\""
         val csv = StringBuilder("id,file_name,status,total_bytes,category,url,created\n")
@@ -652,7 +652,7 @@ class Downloads(private val context: Context, private val store: Store, private 
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             if (!mime.isNullOrBlank()) put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "$base/" + (sub ?: "Shunno"))
+            put(MediaStore.MediaColumns.RELATIVE_PATH, if (sub == null) base else "$base/$sub")
             if (pending) put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         return context.contentResolver.insert(collection, values) ?: throw IOException("Could not create the file in Downloads")
