@@ -59,6 +59,7 @@
     '@keyframes amIn{from{opacity:.3;transform:translateX(100%)}to{opacity:1;transform:none}}',
     '@keyframes amBack{from{opacity:.3;transform:translateX(-30%)}to{opacity:1;transform:none}}',
     '@media (prefers-reduced-motion: reduce){#amenu .am-page.on{animation:none}}',
+    '#amenu .am-page.on.still{animation:none}',
     '.am-grp{padding:2px 0}',
     '.am-grp + .am-grp{border-top:1px solid var(--border);margin-top:2px;padding-top:4px}',
     '.am-row{display:flex;align-items:center;gap:11px;width:100%;min-height:40px;padding:0 11px;border:0;border-radius:12px;background:transparent;color:var(--text);',
@@ -203,12 +204,12 @@
   }
   var curPage = 'main';
   var resizeTimer = null;
-  function go(name, back) {
+  function go(name, back, still) {
     var sheet = document.getElementById('floating-sheet');
-    var animate = sheet && curPage !== name && sheet.offsetParent !== null && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var animate = !still && sheet && curPage !== name && sheet.offsetParent !== null && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
     var h0 = animate ? sheet.getBoundingClientRect().height : 0;
     curPage = name;
-    Object.keys(pages).forEach(function (k) { pages[k].classList.toggle('on', k === name); pages[k].classList.toggle('back', !!back && k === name); });
+    Object.keys(pages).forEach(function (k) { pages[k].classList.toggle('on', k === name); pages[k].classList.toggle('back', !!back && k === name); pages[k].classList.toggle('still', !!still && k === name); });
     refresh();
     if (typeof positionSheet === 'function') positionSheet();
     if (!sheet) return;
@@ -493,7 +494,7 @@
         var from = curPage;
         var opening = name === 'controls' && prev !== 'controls';
         var r = td.apply(this, arguments);
-        if (opening) go('main');
+        if (opening) go('main', false, true); // the sheet's own spring is the motion; the page does not slide
         var now = typeof activeDrawer === 'undefined' ? null : activeDrawer;
         returnTo(now, prev === 'controls' && now && now !== 'controls' ? from : null);
         // Grids in a hidden panel measure as one column: lay out the spans again now it shows.
