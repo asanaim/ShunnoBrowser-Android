@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.3 (2026-12-11)
 
 ### Added
 - Tab overview in the style of Safari on iPhone: the tab count button at the end of the tab strip
@@ -11,8 +11,8 @@
   Done. Thumbnails are small JPEGs kept in memory only and dropped when the tab closes.
 
 ### Removed
-- Picture-in-Picture. Music and video still stopped in PiP after the 1.1.2 and unreleased fixes
-  (reported on a device), so PiP is gone: no PiP in the manifest, no menu PiP button, no Auto-PiP
+- Picture-in-Picture. Music and video still stopped in PiP after the 1.1.2 fix and a later fix that
+  was never released (reported on a device), so PiP is gone: no PiP in the manifest, no menu PiP button, no Auto-PiP
   setting, no PiP button on the download pill, no PiP on the home gesture. The PiP-only page
   changes are gone too (the page's own `pause()` is no longer refused; YouTube's `hidden` and
   `visibilityState` are no longer masked). Background play with the screen off or the app in the
