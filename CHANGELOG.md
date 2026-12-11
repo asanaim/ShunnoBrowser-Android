@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Picture-in-Picture: music and video stopped when PiP started, and Play in the PiP window played
+  for a moment and stopped. Focus and visibility were already hidden from YouTube with Background
+  Play on, so the pause came from the page reacting to the window itself (inferred from the code,
+  not yet traced on a device), and the 1.1.2 fix only undid it twice in 3 s, so the page won. While PiP holds playback, the page's own
+  `pause()` calls are now refused (a page cannot be touched in PiP); Shunno's PiP button, the
+  notification, the lock screen and headset buttons still pause, and so do calls and other apps
+  taking audio focus. The hold starts before the window shrinks (it started after). Refused pauses
+  are counted in Diagnostics.
+- Picture-in-Picture: pausing no longer removes the media notification and its foreground service
+  (it was stopped on every pause in PiP and restarted on every Play).
+
+### Changed
+- Media notification redesigned after iOS Now Playing: title, then channel or artist, with the site
+  as the source line; artwork with rounded corners; filled rounded backward, play, pause and
+  forward glyphs (also on the PiP button); no timestamp; Close only in the expanded view, and as a
+  custom action in the Android 13+ media player.
+
 ## 1.1.2 (2026-12-05)
 
 ### Fixed

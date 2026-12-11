@@ -298,6 +298,22 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   const mh = await p2.evaluate(() => { window.__nextCalls = 0; navigator.mediaSession.setActionHandler('nexttrack', () => { window.__nextCalls++; });
     const ok = window.__shunnoMediaAction('nexttrack'); return { ok, calls: window.__nextCalls, none: window.__shunnoMediaAction('previoustrack') }; });
   check('notification Next calls the page media session handler; missing handler reports false', mh.ok && mh.calls === 1 && mh.none === false, JSON.stringify(mh));
+  // PiP hold: while held, the page's own pause() is refused (and reported); after release it is not.
+  got.length = 0;
+  const hold = await p2.evaluate(() => {
+    const v = document.querySelector('video');
+    Object.defineProperty(v, 'paused', { get: () => false, configurable: true });
+    window.__shunnoPipHold(true);
+    v.pause();
+    window.__shunnoHostPause(v); // Shunno's own pause goes through while held (no report)
+    window.__shunnoPipHold(false);
+    v.pause();
+    delete v.paused;
+    return { hostPause: typeof window.__shunnoHostPause, replaceable: (() => { try { window.__shunnoPipHold = null; } catch (e) {} return typeof window.__shunnoPipHold === 'function'; })() };
+  });
+  await p2.waitForTimeout(200);
+  const holds = got.filter(m => m.startsWith(token + '|PIP_HOLD:'));
+  check('PiP hold refuses the page pause once and reports it; released hold refuses nothing', holds.length === 1 && holds[0].endsWith(':1') && hold.hostPause === 'function' && hold.replaceable, JSON.stringify({ holds, hold }));
   // PiP on YouTube: the page sees a visible, focused document (it paused on focus loss in PiP).
   const p3 = await browser.newPage({ viewport: { width: 412, height: 800 }, isMobile: true, hasTouch: true });
   await p3.route('https://m.youtube.com/**', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>yt</title><body>yt</body>' }));

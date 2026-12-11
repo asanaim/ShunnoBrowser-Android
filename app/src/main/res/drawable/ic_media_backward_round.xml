@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shunno media glyph, drawn for Shunno in the style of iOS Now Playing controls (filled, rounded corners). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M20.2,6.9Q21.5,6.1 21.5,7.6V16.4Q21.5,17.9 20.2,17.1L13,12.9Q11.8,12 13,11.1ZM10.7,6.9Q12,6.1 12,7.6V16.4Q12,17.9 10.7,17.1L3.5,12.9Q2.3,12 3.5,11.1Z" />
+</vector>
