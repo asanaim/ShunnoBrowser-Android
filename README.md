@@ -48,7 +48,7 @@ Every Windows v2.48.0 feature is listed with its Android status in
 - **Passwords:** save, update, fill, CSV import; encrypted with an Android Keystore key, shown only
   after the device lock.
 - **Reading and media:** Reader mode, find on page, dark mode and page darkening, playback speed,
-  Picture-in-Picture, print to PDF, screenshots, save page.
+  print to PDF, screenshots, save page.
 - **Updates:** from GitHub Releases, installed only when signed with the same key.
 
 - **YouTube downloads (TubeMate style):** on a video page the download pill and the Streams

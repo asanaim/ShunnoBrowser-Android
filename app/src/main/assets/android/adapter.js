@@ -2,7 +2,8 @@
 // 1. window.ipc.postMessage(msg): the Windows transport, bound to the Android channel object
 //    `shunnoUi` that the host exposes only to this page's own origin.
 // 2. Hides controls that have no Android equivalent (window caption buttons, window snapping,
-//    browser extensions, FFmpeg/yt-dlp installers, importing from other installed browsers).
+//    browser extensions, FFmpeg/yt-dlp installers, importing from other installed browsers,
+//    Picture-in-Picture).
 (function () {
   'use strict';
   var ch = window.shunnoUi;
@@ -72,6 +73,10 @@
     '[onclick*="EXT_ADD"],[onclick*="toggleDrawer(\'extensions\'"]{display:none!important}',
     '[onclick*="INSTALL_FFMPEG"],[onclick*="INSTALL_YTDLP"],[onclick*="OPEN_BIN_FOLDER"]{display:none!important}',
     '#import-card{display:none!important}',
+    // No Picture-in-Picture on Android: the menu's PiP button and the Auto-PiP setting are hidden.
+    // (Two rules: a WebView without :has() drops only the second.)
+    '[onclick*="TRIGGER_PIP"]{display:none!important}',
+    '.toggle-tile:has([onclick*="TOGGLE_GLOBAL:auto_pip\'"]){display:none!important}',
     'html{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}',
     'body{overscroll-behavior:none}'
   ].join('\n');

@@ -10,23 +10,24 @@
   filters tabs and recently closed tabs. The bottom bar has New Tab, a Private / Tabs switch and
   Done. Thumbnails are small JPEGs kept in memory only and dropped when the tab closes.
 
-### Fixed
-- Picture-in-Picture: music and video stopped when PiP started, and Play in the PiP window played
-  for a moment and stopped. Focus and visibility were already hidden from YouTube with Background
-  Play on, so the pause came from the page reacting to the window itself (inferred from the code,
-  not yet traced on a device), and the 1.1.2 fix only undid it twice in 3 s, so the page won. While PiP holds playback, the page's own
-  `pause()` calls are now refused (a page cannot be touched in PiP); Shunno's PiP button, the
-  notification, the lock screen and headset buttons still pause, and so do calls and other apps
-  taking audio focus. The hold starts before the window shrinks (it started after). Refused pauses
-  are counted in Diagnostics.
-- Picture-in-Picture: pausing no longer removes the media notification and its foreground service
-  (it was stopped on every pause in PiP and restarted on every Play).
+### Removed
+- Picture-in-Picture. Music and video still stopped in PiP after the 1.1.2 and unreleased fixes
+  (reported on a device), so PiP is gone: no PiP in the manifest, no menu PiP button, no Auto-PiP
+  setting, no PiP button on the download pill, no PiP on the home gesture. The PiP-only page
+  changes are gone too (the page's own `pause()` is no longer refused; YouTube's `hidden` and
+  `visibilityState` are no longer masked). Background play with the screen off or the app in the
+  background is unchanged, as are the lock screen controls. Settings saved with Auto-PiP on are
+  read without it.
 
 ### Changed
 - Media notification redesigned after iOS Now Playing: title, then channel or artist, with the site
   as the source line; artwork with rounded corners; filled rounded backward, play, pause and
-  forward glyphs (also on the PiP button); no timestamp; Close only in the expanded view, and as a
-  custom action in the Android 13+ media player.
+  forward glyphs; no timestamp; Close only in the expanded view, and as a custom action in the
+  Android 13+ media player.
+
+### Not verified
+- On a device: everything above (no Android device or emulator here); CI runs lint, unit tests,
+  builds and the Chromium UI tests.
 
 ## 1.1.2 (2026-12-05)
 

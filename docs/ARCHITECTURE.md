@@ -35,7 +35,7 @@ scripts, as with WebView2's `AddScriptToExecuteOnDocumentCreated`.
 
 | File | Windows counterpart | Role |
 | :--- | :--- | :--- |
-| `MainActivity.kt` | `main.rs` | Tabs, layout, snapshot, ~150 toolbar commands, page messages, permissions, files, PiP, back, keyboard |
+| `MainActivity.kt` | `main.rs` | Tabs, layout, snapshot, ~150 toolbar commands, page messages, permissions, files, back, keyboard |
 | `Pages.kt` | `create_tab_webview` | Tab model, WebView clients: blocking, stream sniffer, navigation policy, errors |
 | `Store.kt` | `state.rs` | Settings, site policies, bookmarks, history, groups, session (atomic JSON files) |
 | `Blocker.kt` | `blocker.rs` | Lists, My Filters, status texts, picker rules, compiled cache |
