@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.KeyguardManager
-import android.app.PictureInPictureParams
 import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -151,7 +150,6 @@ open class MainActivity : Activity() {
         app.downloads.queueFinished = { ui.post { onQueueFinished() } }
         restoreTabs(intent)
         registerNetwork()
-        registerPipReceiver()
         registerBack()
         ui.postDelayed(::archiveTick, ARCHIVE_TICK_MS)
         if (isPrimary && Diag.takeCrashNotice()) toast("Shunno closed unexpectedly last time. To report it: Settings, Diagnostics, Share.")
@@ -170,14 +168,7 @@ open class MainActivity : Activity() {
         saveSession()
         CookieManager.getInstance().flush()
         inForeground = false
-        if (!g.backgroundMediaPlay) tabs.forEach { it.webView?.evaluateJavascript("(function(){$HOLD_OFF$PAUSE_ALL})()", null) }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        // Android 12+ auto-enter: the window is already going into PiP here, before
-        // onPictureInPictureModeChanged; the page is held playing from this moment (see holdForPip).
-        if (isInPictureInPictureMode) holdForPip(activeTab)
+        if (!g.backgroundMediaPlay) tabs.forEach { it.webView?.evaluateJavascript(PAUSE_ALL, null) }
     }
 
     override fun onStart() {
@@ -193,16 +184,13 @@ open class MainActivity : Activity() {
 
     private fun onMediaState(t: PageTab, playing: Boolean, audible: Boolean, video: Boolean, ratio: Rational?) {
         val changed = t.playingAudio != playing || t.audible != audible || t.playingVideo != video
-        if (t.playingAudio && !playing) t.stoppedAt = android.os.SystemClock.elapsedRealtime()
         t.playingAudio = playing
         t.audible = playing && audible
         t.playingVideo = playing && video
         if (video && ratio != null) t.videoRatio = ratio
         if (!changed) return
-        if (inPip && t === activeTab) runCatching { setPictureInPictureParams(pipParams(t.videoRatio).build()) } // play/pause icon
         Diag.log("media", "${Hosts.hostOf(t.url)} playing=$playing audible=$audible video=$video foreground=$inForeground", t.incognito)
         onAudioState(t)
-        updateAutoPip()
         requestRender()
     }
 
@@ -218,9 +206,7 @@ open class MainActivity : Activity() {
                 MediaService.update(this, this, ::mediaControl, title, if (t.incognito) "" else host, true)
                 refreshMediaDetails(t)
             }
-            // In PiP the app is still in the foreground, but the notification stays: it is the way back to
-            // the controls, and stopping it on every pause restarted the service on every Play.
-            t === mediaTab && inForeground && !inPip -> stopMedia()
+            t === mediaTab && inForeground -> stopMedia()
             t === mediaTab -> {
                 MediaService.update(this, this, ::mediaControl, title, if (t.incognito) "" else host, false)
                 refreshMediaDetails(t)
@@ -231,14 +217,14 @@ open class MainActivity : Activity() {
     private fun mediaControl(cmd: String) = ui.post {
         val t = mediaTab ?: return@post
         val js = when {
-            cmd == "play" -> "(function(){${if (inPip) HOLD_ON else ""}const m=[...document.querySelectorAll('video,audio')];const p=m.find(x=>!x.paused)||m.find(x=>x.currentTime>0&&!x.ended)||m[0];if(p){const r=p.play();if(r&&r.catch)r.catch(()=>{});}})()"
+            cmd == "play" -> "(function(){const m=[...document.querySelectorAll('video,audio')];const p=m.find(x=>!x.paused)||m.find(x=>x.currentTime>0&&!x.ended)||m[0];if(p){const r=p.play();if(r&&r.catch)r.catch(()=>{});}})()"
             cmd == "next" -> MEDIA_SKIP_JS.replace("ACTION", "nexttrack").replace("SELECTOR", NEXT_BUTTONS).replace("STEP", "10")
             cmd == "prev" -> MEDIA_SKIP_JS.replace("ACTION", "previoustrack").replace("SELECTOR", PREV_BUTTONS).replace("STEP", "-10")
             cmd.startsWith("seek:") -> cmd.substringAfter(':').toLongOrNull()?.let { ms ->
                 val sec = ms / 1000.0
                 "(function(){if(window.__shunnoMediaAction&&window.__shunnoMediaAction('seekto',{seekTime:$sec}))return;$MEDIA_MAIN if(v)v.currentTime=$sec;})()"
             } ?: return@post
-            else -> "(function(){$HOLD_OFF$PAUSE_ALL})()"
+            else -> PAUSE_ALL
         }
         t.webView?.evaluateJavascript(js, null)
         if (cmd == "stop") stopMedia() else ui.postDelayed({ refreshMediaDetails(t) }, 800)
@@ -321,7 +307,6 @@ open class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(pipReceiver) }
         if (mediaTab != null) stopMedia()
         app.unregister(this)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) }
@@ -466,7 +451,7 @@ open class MainActivity : Activity() {
         val split = splitTab?.takeIf { it != active && it in tabs.indices }
         val home = split == null && (t == null || t.isHome)
         val overlay = drawerOpen || engineMenuOpen || paletteOpen || sheetOpen || peek != null
-        val bar = if (isFullscreen || inPip) 0 else dp(chromeBarDp)
+        val bar = if (isFullscreen) 0 else dp(chromeBarDp)
         // Full window whenever shown (never resized for popovers); input outside the bar passes through.
         val chromeH = when {
             // A panel opened in full screen (Ctrl+F, Ctrl+J with a keyboard) is shown, not hidden.
@@ -498,7 +483,7 @@ open class MainActivity : Activity() {
         }
         val wanted = buildList {
             if (!home && t != null) add(ensureWebView(t))
-            if (split != null && !inPip) add(ensureWebView(tabs[split]))
+            if (split != null) add(ensureWebView(tabs[split]))
         }
         showPages(wanted)
         peek?.let { p ->
@@ -1736,8 +1721,6 @@ open class MainActivity : Activity() {
                 val ratio = Rational(o.optInt("w", 16).coerceAtLeast(1), o.optInt("h", 9).coerceAtLeast(1))
                 onMediaState(t, o.optBoolean("p"), o.optBoolean("a"), o.optBoolean("v"), ratio)
             }
-            msg.startsWith("PIP_HOLD:") -> Diag.log("pip", "${Hosts.hostOf(t.url)} paused itself in PiP; refused (${msg.substringAfter(':')})", t.incognito)
-            msg.startsWith("PIP_REQ:") -> if (msg.endsWith("none")) toast("No video on this page.") else startPip(fromPage = true)
             msg.startsWith("NET:") -> msg.substringAfter(':').split('|', limit = 4).takeIf { it.size == 4 }?.let { (id, code, session, body) ->
                 if (netWaits.containsKey(id)) Diag.log("youtube", "page request: HTTP $code, YouTube sign in used=${session == "1"}", t.incognito)
                 netWaits.remove(id)?.complete((code.toIntOrNull() ?: 0) to body)
@@ -2275,7 +2258,6 @@ open class MainActivity : Activity() {
             }
             cmd.startsWith("DL_SHOW:") -> openDownloadsApp()
             cmd == "TOGGLE_FULLSCREEN" -> toggleFullscreen()
-            cmd == "TRIGGER_PIP" -> startPip()
             cmd.startsWith("ANDROID_BAR:") -> {
                 g.addressBarBottom = cmd.endsWith("bottom")
                 app.store.saveGlobal()
@@ -2339,10 +2321,6 @@ open class MainActivity : Activity() {
                 g.backgroundMediaPlay = !g.backgroundMediaPlay
                 // Off: the lock screen player goes now (pages pick up the flag at their next load).
                 if (!g.backgroundMediaPlay && mediaTab != null) stopMedia()
-            }
-            "auto_pip" -> {
-                g.autoPipOnBlur = !g.autoPipOnBlur
-                updateAutoPip()
             }
             "auto_clean" -> g.autoCleanCompleted = !g.autoCleanCompleted
             "strip_tracking" -> g.stripTrackingParams = !g.stripTrackingParams
@@ -2645,11 +2623,6 @@ open class MainActivity : Activity() {
         fsBox.bringToFront()
         SystemBars.hide(window)
         root.requestApplyInsets()
-        if (pipPending) {
-            pipPending = false
-            enterPip(activeTab?.videoRatio)
-        }
-        updateAutoPip()
     }
 
     fun hideCustomView() {
@@ -2658,140 +2631,8 @@ open class MainActivity : Activity() {
         customView = null
         customCallback?.onCustomViewHidden()
         customCallback = null
-        updateAutoPip()
         if (!isFullscreen) SystemBars.show(window)
         root.requestApplyInsets()
-    }
-
-    // ---- Picture-in-Picture ------------------------------------------------------------------
-    // WebView has no web Picture-in-Picture API. Two routes into Android PiP:
-    // 1. A tap on the page's PiP button: the shim makes the video full screen (allowed after a tap);
-    //    the window then shrinks around Chromium's full screen player.
-    // 2. Toolbar button, auto PiP on leaving the app: no tap inside the page, so full screen is not
-    //    allowed. The video is styled to fill the page instead, and the window shrinks around it.
-    private var pipPending = false
-    private var inPip = false
-
-    private fun startPip(fromPage: Boolean = false) {
-        val t = activeTab ?: return
-        if (customView != null) {
-            enterPip(t.videoRatio)
-            return
-        }
-        if (fromPage) {
-            pipPending = true
-            ui.postDelayed({ if (pipPending) { pipPending = false; pipWithPageStyle(t) } }, 700)
-            return
-        }
-        pipWithPageStyle(t)
-    }
-
-    private fun pipWithPageStyle(t: PageTab) {
-        val wv = t.webView ?: return
-        wv.evaluateJavascript(PIP_ON_JS) { r ->
-            val wh = r?.trim('"')?.split(',')?.mapNotNull { it.toIntOrNull() }
-            if (wh == null || wh.size != 2) {
-                toast("No video on this page.")
-                return@evaluateJavascript
-            }
-            t.videoRatio = Rational(wh[0].coerceAtLeast(1), wh[1].coerceAtLeast(1))
-            enterPip(t.videoRatio)
-        }
-    }
-
-    private fun pipParams(ratio: Rational?): PictureInPictureParams.Builder {
-        val r = ratio?.takeIf { it.toFloat() in 0.42f..2.38f } ?: Rational(16, 9)
-        return PictureInPictureParams.Builder().setAspectRatio(r).setActions(listOf(pipPlayAction()))
-    }
-
-    /** The PiP window's play/pause button (Android shows only actions the app supplies). */
-    private fun pipPlayAction(): android.app.RemoteAction {
-        val playing = activeTab?.playingAudio == true
-        val pi = android.app.PendingIntent.getBroadcast(this, 7, Intent(PIP_TOGGLE).setPackage(packageName),
-            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-        val icon = android.graphics.drawable.Icon.createWithResource(this, if (playing) R.drawable.ic_media_pause_round else R.drawable.ic_media_play_round)
-        val label = if (playing) "Pause" else "Play"
-        return android.app.RemoteAction(icon, label, label, pi)
-    }
-
-    private val pipReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(c: android.content.Context, i: Intent) {
-            if (i.action != PIP_TOGGLE || !inPip) return // every window registers; only the one in PiP acts
-            activeTab?.webView?.evaluateJavascript(PIP_TOGGLE_JS, null)
-        }
-    }
-
-    private fun registerPipReceiver() {
-        val f = android.content.IntentFilter(PIP_TOGGLE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(pipReceiver, f, RECEIVER_NOT_EXPORTED)
-        else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(pipReceiver, f)
-    }
-
-    private fun enterPip(ratio: Rational?) {
-        // Before the window shrinks: focus is lost and the player resized before
-        // onPictureInPictureModeChanged arrives, and the page acted on that first.
-        holdForPip(activeTab)
-        val ok = try {
-            enterPictureInPictureMode(pipParams(ratio).build())
-        } catch (e: Exception) {
-            Diag.error("pip", e)
-            toast("Picture-in-Picture is turned off for Shunno in Android settings.")
-            false
-        }
-        if (!ok && !inPip) releasePip(activeTab)
-    }
-
-    /**
-     * PiP is starting: the page is told it stays visible and focused, and, if it was playing (or
-     * stopped within the last second, which is the page reacting to the window shrinking), its own
-     * pause() calls are refused until the user pauses with Shunno's controls or PiP ends.
-     */
-    private fun holdForPip(t: PageTab?) {
-        val wv = t?.webView ?: return
-        val wanted = t.playingAudio || android.os.SystemClock.elapsedRealtime() - t.stoppedAt < PIP_RECENT_MS
-        wv.evaluateJavascript("(function(){if(window.__shunnoSetPip)window.__shunnoSetPip(true);${if (wanted) HOLD_ON else ""}})()", null)
-    }
-
-    private fun releasePip(t: PageTab?) {
-        t?.webView?.evaluateJavascript("(function(){if(window.__shunnoSetPip)window.__shunnoSetPip(false);$HOLD_OFF})()", null)
-    }
-
-    /** Android 12+: the system enters PiP itself on the home gesture while a video plays. */
-    private fun updateAutoPip() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        val t = activeTab
-        val on = g.autoPipOnBlur && t != null && (customView != null || t.playingVideo)
-        runCatching { setPictureInPictureParams(pipParams(t?.videoRatio).setAutoEnterEnabled(on).setSeamlessResizeEnabled(false).build()) }
-    }
-
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return // handled by updateAutoPip
-        val t = activeTab ?: return
-        if (g.autoPipOnBlur && (customView != null || t.playingVideo)) enterPip(t.videoRatio)
-    }
-
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        inPip = isInPictureInPictureMode
-        chrome.visibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
-        val t = activeTab
-        if (isInPictureInPictureMode) {
-            // Already done in enterPip or onPause when the window went this way; again for any other
-            // route into PiP (the hold is only set if the page was playing).
-            val wanted = t != null && (t.playingAudio || android.os.SystemClock.elapsedRealtime() - t.stoppedAt < PIP_RECENT_MS)
-            holdForPip(t)
-            if (customView == null) t?.webView?.evaluateJavascript(PIP_ON_JS, null)
-            // A pause the page made before the hold was set (while the window was shrinking) is undone.
-            // The PiP play/pause button covers a deliberate pause.
-            if (wanted) for (ms in longArrayOf(0, 500, 1500)) ui.postDelayed({ if (inPip && activeTab === t) t?.webView?.evaluateJavascript(PIP_RESUME_JS, null) }, ms)
-        } else {
-            releasePip(t)
-            t?.webView?.evaluateJavascript(PIP_OFF_JS, null)
-            // Back to the full window with nothing playing: the controls are no longer needed (as onStart).
-            if (inForeground) mediaTab?.let { if (!it.playingAudio) stopMedia() }
-        }
-        layoutViews()
     }
 
     // =====================================================================================
@@ -3145,7 +2986,6 @@ open class MainActivity : Activity() {
         // The page script of open tabs carries the old per site table (SponsorBlock, cookie banners,
         // fingerprint protection): open pages are rebuilt, sleeping tabs get it when they wake.
         tabs.filter { it.webView != null }.forEach { rebuild(it) }
-        updateAutoPip()
         evalChrome("window.__androidBar && window.__androidBar(${g.addressBarBottom});")
         layoutViews()
         app.blocker.resetSettings()
@@ -3217,36 +3057,8 @@ open class MainActivity : Activity() {
             "try{if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange(q,q);if(p&&p.setPlaybackQuality)p.setPlaybackQuality(q);}catch(e){}" +
             "var v=document.querySelector('video');if(v&&v.paused){var r=v.play();if(r&&r.catch)r.catch(function(){});}})()"
 
-        /** Fills the page with its main video for Picture-in-Picture; returns "width,height" or "". */
-        private const val PIP_ON_JS = "(function(){var vs=[].slice.call(document.querySelectorAll('video'));" +
-            "vs.sort(function(a,b){var pa=a.paused?0:1,pb=b.paused?0:1;if(pa!==pb)return pb-pa;var ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();return rb.width*rb.height-ra.width*ra.height;});" +
-            "var v=vs[0];if(!v)return '';if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}" +
-            "if(!document.getElementById('__shunno_pip_css')){var s=document.createElement('style');s.id='__shunno_pip_css';" +
-            "s.textContent='html,body{overflow:hidden!important}.__shunno_pip_anc{transform:none!important;filter:none!important;contain:none!important;will-change:auto!important;perspective:none!important}" +
-            ".__shunno_pip_v{position:fixed!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;" +
-            "z-index:2147483647!important;background:#000!important;object-fit:contain!important;margin:0!important;transform:none!important}';(document.head||document.documentElement).appendChild(s);}" +
-            "v.classList.add('__shunno_pip_v');for(var e=v.parentElement;e;e=e.parentElement)e.classList.add('__shunno_pip_anc');" +
-            "return (v.videoWidth||16)+','+(v.videoHeight||9);})()"
-
-        const val PIP_TOGGLE = "io.github.asanaim.shunno.PIP_TOGGLE"
-        private const val PIP_MAIN = "var vs=[].slice.call(document.querySelectorAll('video'));vs.sort(function(a,b){var pa=a.paused?0:1,pb=b.paused?0:1;if(pa!==pb)return pb-pa;var ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();return rb.width*rb.height-ra.width*ra.height;});var v=vs[0];"
-        /**
-         * Play, and for 3 s play again (twice at most) if the page pauses it by itself: a pause right
-         * after Play in PiP is the site's, the user's own pause goes through the toggle (which ends this).
-         */
-        private const val PIP_KEEP = "var k=0,t0=Date.now();if(v.__shunnoKeep)v.removeEventListener('pause',v.__shunnoKeep);" +
-            "v.__shunnoKeep=function(){if(Date.now()-t0<3000&&k<2&&!v.ended){k++;setTimeout(function(){var q=v.play();if(q&&q.catch)q.catch(function(){});},150);}};" +
-            "v.addEventListener('pause',v.__shunnoKeep);setTimeout(function(){if(v.__shunnoKeep){v.removeEventListener('pause',v.__shunnoKeep);v.__shunnoKeep=null;}},3100);"
-        private const val PIP_PLAY = "var p=v.play();if(p&&p.catch)p.catch(function(){});$PIP_KEEP"
-        /** The page's own pause() calls are refused while held (page_shim.js, 6b); Shunno pauses through __shunnoHostPause. */
-        private const val HOLD_ON = "if(window.__shunnoPipHold)window.__shunnoPipHold(true);"
-        private const val HOLD_OFF = "if(window.__shunnoPipHold)window.__shunnoPipHold(false);"
-        private const val PAUSE_ALL = "if(window.__shunnoHostPause)window.__shunnoHostPause();else document.querySelectorAll('video,audio').forEach(function(m){m.pause();});"
-        /** A stop this recent when PiP starts is the page reacting to the window shrinking, not the user. */
-        private const val PIP_RECENT_MS = 1000L
-        private const val PIP_TOGGLE_JS = "(function(){$PIP_MAIN if(!v)return;if(v.paused){$HOLD_ON$PIP_PLAY}else{if(v.__shunnoKeep){v.removeEventListener('pause',v.__shunnoKeep);v.__shunnoKeep=null;}" +
-            "${HOLD_OFF}if(window.__shunnoHostPause)window.__shunnoHostPause(v);else v.pause();}})()"
-        private const val PIP_RESUME_JS = "(function(){$PIP_MAIN if(v&&v.paused&&!v.ended){$PIP_PLAY}})()"
+        /** Pauses every video and audio element of the page (lock screen pause, background play off). */
+        private const val PAUSE_ALL = "document.querySelectorAll('video,audio').forEach(function(m){m.pause();})"
 
         private const val MEDIA_MAIN = "var ms=[].slice.call(document.querySelectorAll('video,audio'));var v=ms.filter(function(x){return !x.paused;})[0]||ms.filter(function(x){return x.currentTime>0;})[0]||ms[0];"
         /** The page's previous or next handler, else the site's button (YouTube), else 10 s back or forward. */
@@ -3257,9 +3069,6 @@ open class MainActivity : Activity() {
         private const val MEDIA_INFO_JS = "(function(){$MEDIA_MAIN var m=navigator.mediaSession&&navigator.mediaSession.metadata;var art='';" +
             "if(m&&m.artwork&&m.artwork.length){var best=m.artwork[0];m.artwork.forEach(function(a){var s=parseInt(String(a.sizes||'0').split('x')[0])||0,bs=parseInt(String(best.sizes||'0').split('x')[0])||0;if(s>bs)best=a;});art=best.src||'';}" +
             "return JSON.stringify({title:m&&m.title||document.title||'',artist:m&&m.artist||'',art:art,dur:v&&isFinite(v.duration)?v.duration:0,pos:v?v.currentTime:0,rate:v?v.playbackRate:1});})()"
-        private const val PIP_OFF_JS = "(function(){var s=document.getElementById('__shunno_pip_css');if(s)s.remove();" +
-            "document.querySelectorAll('.__shunno_pip_v,.__shunno_pip_anc').forEach(function(e){e.classList.remove('__shunno_pip_v','__shunno_pip_anc');});})()"
-
         /** Background tabs kept attached because they are playing (each still decodes media). */
         private const val MAX_KEPT_PLAYING = 2
         private const val RC_FILE = 1

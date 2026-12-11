@@ -87,7 +87,6 @@ class PageTab(val id: Long, var url: String, var title: String, val incognito: B
     /** A video (not only audio) is playing: auto Picture-in-Picture applies. */
     var playingVideo = false
     /** When playback last stopped ([android.os.SystemClock.elapsedRealtime]); 0 if never. */
-    var stoppedAt = 0L
     var videoRatio: android.util.Rational? = null
     var zoom = 1.0
     var group: Int? = null

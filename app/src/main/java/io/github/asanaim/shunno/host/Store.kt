@@ -47,7 +47,6 @@ class GlobalSettings {
     var addressBarBottom = false
     var stripTrackingParams = true
     var blockPopups = true
-    var autoPipOnBlur = false
     var autoCleanCompleted = false
     var maxConcurrentDownloads = 3
     var onQueueComplete = "NONE"
@@ -90,7 +89,7 @@ class GlobalSettings {
     fun json(): JSONObject = JSONObject()
         .put("full_dark_mode", fullDarkMode).put("background_media_play", backgroundMediaPlay).put("address_bar_bottom", addressBarBottom)
         .put("strip_tracking_params", stripTrackingParams).put("block_popups", blockPopups)
-        .put("auto_pip_on_blur", autoPipOnBlur).put("auto_clean_completed", autoCleanCompleted)
+        .put("auto_clean_completed", autoCleanCompleted)
         .put("max_concurrent_downloads", maxConcurrentDownloads).put("on_queue_complete", onQueueComplete)
         .put("custom_downloads_dir", customDownloadsDir ?: JSONObject.NULL).put("save_passwords", savePasswords)
         .put("auto_update", autoUpdate).put("https_only", httpsOnly).put("strict_tracking", strictTracking)
@@ -111,7 +110,6 @@ class GlobalSettings {
         addressBarBottom = o.optBoolean("address_bar_bottom", addressBarBottom)
         stripTrackingParams = o.optBoolean("strip_tracking_params", stripTrackingParams)
         blockPopups = o.optBoolean("block_popups", blockPopups)
-        autoPipOnBlur = o.optBoolean("auto_pip_on_blur", autoPipOnBlur)
         autoCleanCompleted = o.optBoolean("auto_clean_completed", autoCleanCompleted)
         maxConcurrentDownloads = o.optInt("max_concurrent_downloads", maxConcurrentDownloads).coerceIn(1, 8)
         onQueueComplete = o.optString("on_queue_complete", onQueueComplete)
