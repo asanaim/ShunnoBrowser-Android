@@ -377,9 +377,13 @@
     var gh = e.target.closest('.atg-gh');
     if (!card && !gh) return;
     e.preventDefault();
+    // On touch screens a long press can fire both our timer and contextmenu; open the menu once.
+    if (Date.now() - lastMenuAt < 800) return;
     menuFor(card, gh);
   }
+  var lastMenuAt = 0;
   function menuFor(card, gh) {
+    lastMenuAt = Date.now();
     if (card && typeof openTabMenu === 'function') openTabMenu(+card.dataset.i, card.querySelector('.atg-label') || card);
     else if (gh && typeof openGroupMenu === 'function') openGroupMenu(+gh.dataset.g, gh);
   }

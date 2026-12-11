@@ -104,7 +104,8 @@ async function tabGridChecks(browser, dark) {
 
   // Long press opens the tab menu above the grid.
   G.sent.length = 0;
-  const c0 = await p.evaluate(() => { const r = document.querySelector('.atg-card[data-i="0"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  // Earlier clicks scrolled the grid down; bring the first card back into view.
+  const c0 = await p.evaluate(() => { const el = document.querySelector('.atg-card[data-i="0"]'); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await p.mouse.move(c0.x, c0.y);
   await p.mouse.down();
   await p.waitForTimeout(650);
