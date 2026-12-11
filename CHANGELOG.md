@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.7 (2026-12-11)
+
+### Changed
+- The search engine button is back at the start of the address bar, always shown and changeable
+  (its list opens right under the bar). The menu button moved out of the address bar to the right
+  end; the Tabs button sits before it and shows the number of open tabs (private tabs counted
+  separately in a private tab).
+- Editing the address on a phone: the round buttons give way to the field and a Cancel button,
+  which restores the address.
+
+### Fixed
+- A swipe on the address bar that the system cancelled (a scroll took over) still switched tabs.
+- A second swipe before the host had switched repeated the switch, or opened a second new tab.
+- The Tabs button's label counted all tabs while its badge counted only tabs of the current kind.
+
 ## 1.1.6 (2026-12-11)
 
 ### Changed

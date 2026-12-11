@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.asanaim.shunno"
         minSdk = 29
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.1.6"
+        versionCode = 18
+        versionName = "1.1.7"
     }
 
     buildFeatures {

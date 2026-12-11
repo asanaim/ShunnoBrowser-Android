@@ -49,10 +49,30 @@ async function tabGridChecks(browser, dark) {
   const tag = dark ? 'dark' : 'light';
   const G = await toolbar(browser, 412, 915, dark, true, gridState());
   const p = G.page;
-  // Safari: no tab strip; the round Tabs button at the toolbar's end opens the overview.
-  const btn = await p.evaluate(() => { const b = document.getElementById('android-tabs-tb'); return b ? { title: b.title, shown: b.offsetParent !== null,
-    strip: getComputedStyle(document.getElementById('tab-bar')).display, last: !b.nextElementSibling } : null; });
-  check(`tab grid ${tag}: no tab strip; round Tabs button last in the toolbar, 6 tabs`, btn && btn.shown && btn.strip === 'none' && btn.last && btn.title === '6 tabs', JSON.stringify(btn));
+  // Safari: no tab strip. Right end: Tabs (with the count of this kind of tab), then the menu.
+  // The search engine is in the address pill, at its start.
+  const btn = await p.evaluate(() => { const b = document.getElementById('android-tabs-tb'), cap = document.querySelector('.firefox-capsule'), eng = document.getElementById('engine-logo-btn');
+    return b ? { title: b.title, shown: b.offsetParent !== null, strip: getComputedStyle(document.getElementById('tab-bar')).display,
+      menuNext: b.nextElementSibling && b.nextElementSibling.id === 'btn-controls' && !b.nextElementSibling.nextElementSibling,
+      menuOutside: !cap.contains(document.getElementById('btn-controls')), count: document.getElementById('atb-count').textContent,
+      engine: cap.firstElementChild === eng && eng.offsetParent !== null } : null; });
+  check(`tab grid ${tag}: no tab strip; Tabs button with the count (5 normal tabs), menu at the right end, search engine in the pill`, btn && btn.shown && btn.strip === 'none' && btn.menuNext && btn.menuOutside && btn.count === '5' && btn.engine && btn.title === '5 tabs', JSON.stringify(btn));
+  // Editing the address on a phone: the round buttons give way to Cancel; Cancel restores the address.
+  await p.focus('#url-input');
+  await p.fill('#url-input', 'typed text');
+  const ed = await p.evaluate(() => ({ round: [...document.querySelectorAll('.nav-group > .tb')].filter(b => b.offsetParent !== null).length,
+    cancel: document.getElementById('atb-cancel').offsetParent !== null, w: Math.round(document.querySelector('.firefox-capsule').getBoundingClientRect().width) }));
+  await p.click('#atb-cancel');
+  await p.waitForTimeout(80);
+  const ed2 = await p.evaluate(() => ({ focused: document.activeElement === document.getElementById('url-input'), value: document.getElementById('url-input').value,
+    round: [...document.querySelectorAll('.nav-group > .tb')].filter(b => b.offsetParent !== null).length, cancel: document.getElementById('atb-cancel').offsetParent !== null }));
+  check(`tab grid ${tag}: editing hides the round buttons and shows Cancel; Cancel ends editing and restores the address`, ed.round === 0 && ed.cancel && ed.w > 300 && !ed2.focused && ed2.value === 'https://www.prothomalo.com/' && ed2.round >= 3 && !ed2.cancel, JSON.stringify({ ed, ed2 }));
+  await p.click('#engine-logo-btn');
+  await p.waitForTimeout(150);
+  const em = await p.evaluate(() => { const m = document.getElementById('engine-menu'), c = document.querySelector('.firefox-capsule').getBoundingClientRect(), r = m.getBoundingClientRect();
+    return { open: m.classList.contains('open'), under: r.top >= c.bottom && r.top - c.bottom < 20, opts: m.querySelectorAll('.engine-opt').length }; });
+  check(`tab grid ${tag}: the search engine button opens the engine list right under the address pill`, em.open && em.under && em.opts > 1, JSON.stringify(em));
+  await p.evaluate(() => document.body.click());
   // Swipe along the address pill (Safari): left = next tab of the same kind, past the last = new tab;
   // right = previous; the first tab does not move.
   const swipe = async (dx) => {
@@ -66,6 +86,8 @@ async function tabGridChecks(browser, dark) {
   };
   G.sent.length = 0;
   await swipe(-160);
+  await p.evaluate(() => window.renderChromeState(Object.assign(makeState(), window.__gridState))); // the host answers (still tab 1 here)
+  await p.waitForTimeout(1050);
   await swipe(150);
   await swipe(-20);
   check(`tab grid ${tag}: swipe left on the address pill switches to the next tab, right to the previous, a short drag does nothing`,
@@ -77,6 +99,12 @@ async function tabGridChecks(browser, dark) {
   await p.evaluate(() => window.renderChromeState(Object.assign(makeState(), window.__gridState, { active_tab: 4, active_url: 'shunno://newtab' })));
   G.sent.length = 0;
   await swipe(-160);
+  await swipe(-160);
+  check(`tab grid ${tag}: a second swipe before the host answers does nothing (no second new tab)`, G.sent.filter(m => m === 'NEW_TAB').length === 1, JSON.stringify(G.sent));
+  await p.evaluate(() => { const c = document.querySelector('.firefox-capsule'), r = c.getBoundingClientRect(), y = r.top + r.height / 2, x = r.left + r.width / 2;
+    const ev = (t, cx) => c.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: cx, clientY: y, isPrimary: true }));
+    ev('pointerdown', x); for (let i = 1; i <= 6; i++) ev('pointermove', x + 160 * i / 6); ev('pointercancel', x + 160); });
+  check(`tab grid ${tag}: a swipe cancelled by the system changes no tab`, !G.sent.some(m => m.startsWith('SWITCH_TAB')), JSON.stringify(G.sent));
   check(`tab grid ${tag}: swipe left on the last tab opens a new tab`, G.sent.includes('NEW_TAB') && !G.sent.some(m => m.startsWith('SWITCH_TAB')), JSON.stringify(G.sent));
   await p.evaluate(() => window.renderChromeState(Object.assign(makeState(), window.__gridState)));
   G.sent.length = 0;
