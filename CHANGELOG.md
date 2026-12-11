@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.5 (2026-12-11)
+
+### Changed
+- Tab overview after Safari on iOS 26: round Search and More buttons at the top (search opens a
+  field with Cancel), cards with large rounded corners, a light close button and the title left
+  aligned under the card, a New Tab card labelled Start Page, and a floating bottom bar with +,
+  Private | N Tabs and a blue check for Done. More offers Recently Closed Tabs and Close All Tabs
+  (asked again before closing).
+- The "…" menu is Safari's page menu: one list with icons in groups (Share, Add to Bookmarks,
+  Bookmarks and History; Find on Page, Page Zoom with − / % / +, Show Reader, Request Desktop or
+  Mobile Website; Tab Actions, Privacy and Security, Settings; Hide Toolbar). Submenus slide in with
+  Back. Settings shows every switch as a one-column list row (no labels cut off).
+- New host messages: SHARE_PAGE (system share sheet) and CLOSE_ALL_TABS.
+
 ## 1.1.4 (2026-12-11)
 
 ### Changed

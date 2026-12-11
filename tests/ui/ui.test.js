@@ -19,6 +19,7 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   await page.addInitScript(() => { window.shunnoUi = { postMessage: m => window.__androidHost(m) }; });
   await page.addInitScript({ path: path.join(assets, 'android/adapter.js') });
   await page.addInitScript({ path: path.join(assets, 'android/tabgrid.js') });
+  await page.addInitScript({ path: path.join(assets, 'android/menu.js') });
   await page.goto('file://' + path.join(assets, 'windows/chrome.html'));
   await page.addScriptTag({ path: path.join(__dirname, 'state.js') });
   await page.evaluate(s => window.renderChromeState(Object.assign(makeState(), s || {})), state);
@@ -80,12 +81,30 @@ async function tabGridChecks(browser, dark) {
   check(`tab grid ${tag}: thumbnails from the host shown, non image data refused, recently closed listed`, th.ok && !th.bad && th.closed.includes('Closed page'), JSON.stringify(th));
   await p.screenshot({ path: path.join(out, `phone-${tag}-tabgrid.png`) });
 
+  // Safari 26: round search and More buttons; recently closed only on request or while searching.
+  const top = await p.evaluate(() => ({ s: document.getElementById('atg-sbtn').offsetParent !== null, m: document.getElementById('atg-more').offsetParent !== null,
+    field: document.getElementById('atg-q').offsetParent !== null, closed: document.getElementById('atg-closed').offsetParent !== null,
+    done: document.getElementById('atg-done').getAttribute('aria-label') }));
+  check(`tab grid ${tag}: round Search and More at the top, search field and closed list hidden, Done is a check`, top.s && top.m && !top.field && !top.closed && top.done === 'Done', JSON.stringify(top));
   G.sent.length = 0;
+  await p.click('#atg-sbtn');
   await p.fill('#atg-q', 'bangla');
   await p.waitForTimeout(100);
   const found = await p.evaluate(() => [...document.querySelectorAll('.atg-card')].map(c => +c.dataset.i));
   check(`tab grid ${tag}: search filters the cards`, JSON.stringify(found) === '[2]', JSON.stringify(found));
-  await p.fill('#atg-q', '');
+  await p.click('#atg-cancel');
+  check(`tab grid ${tag}: Cancel ends the search`, await p.evaluate(() => document.getElementById('atg-q').offsetParent === null && document.querySelectorAll('.atg-card').length === 5));
+  await p.click('#atg-more');
+  const more = await p.evaluate(() => [...document.querySelectorAll('#android-tabs-menu button')].map(b => b.textContent));
+  check(`tab grid ${tag}: More offers Recently Closed Tabs and Close All 5 Tabs`, JSON.stringify(more) === '["Recently Closed Tabs","Close All 5 Tabs"]', JSON.stringify(more));
+  await p.click('#android-tabs-menu button:last-child');
+  const conf = await p.evaluate(() => [...document.querySelectorAll('#android-tabs-menu button')].map(b => b.textContent));
+  await p.click('#android-tabs-menu button:last-child');
+  check(`tab grid ${tag}: Close All asks again; Cancel closes nothing`, JSON.stringify(conf) === '["Close All 5 Tabs","Cancel"]' && !G.sent.some(m => m.startsWith('CLOSE_ALL')), JSON.stringify({ conf, sent: G.sent }));
+  await p.click('#atg-more');
+  await p.click('#android-tabs-menu button:first-child');
+  await p.waitForTimeout(150);
+  check(`tab grid ${tag}: Recently Closed Tabs shows the list`, await p.evaluate(() => document.getElementById('atg-closed').offsetParent !== null));
   await p.click('.atg-card[data-i="3"] .atg-mute');
   check(`tab grid ${tag}: sound badge sends TOGGLE_MUTE_TAB`, G.sent.includes('TOGGLE_MUTE_TAB:3'), JSON.stringify(G.sent));
   await p.click('.atg-card[data-i="4"] .atg-x');
@@ -195,26 +214,54 @@ async function tabGridChecks(browser, dark) {
   check('Settings and more opens the Controls drawer', sent.includes('DRAWER_OPEN:controls'), JSON.stringify(sent));
   check('Windows folder path is replaced in UI text', await page.evaluate(() => !document.body.innerText.includes('LOCALAPPDATA')));
   await page.screenshot({ path: path.join(out, 'phone-light-controls.png') });
-  const menu = await page.evaluate(() => {
-    const txt = [...document.querySelectorAll('#panel-controls .menu-row .pill-btn')].filter(b => b.offsetParent !== null).map(b => b.textContent.trim());
-    const keys = document.getElementById('menu-keys');
-    return { txt, keysShown: keys && getComputedStyle(keys).display !== 'none', ext: !!document.querySelector('#panel-controls .menu-row [onclick*="toggleDrawer(\'extensions\'"]'),
-      pcText: /this PC|Windows Hello|Ctrl\+Alt\+N|Win\+Shift/.test(document.body.innerText) };
+  // The "…" menu is Safari's page menu: one list with icons, groups and submenus.
+  const rowsOf = pg => page.evaluate(pg => [...document.querySelectorAll(`#amenu .am-page[data-page="${pg}"] .am-row .am-l`)].map(e => e.textContent), pg);
+  const mainRows = await rowsOf('main');
+  check('menu main list in Safari order', JSON.stringify(mainRows) === JSON.stringify(['Share', 'Add to Bookmarks', 'Bookmarks and History', 'Find on Page', 'Page Zoom', 'Show Reader', 'Request Desktop Website', 'Tab Actions', 'Privacy and Security', 'Settings', 'Hide Toolbar']), JSON.stringify(mainRows));
+  const mfit = await page.evaluate(() => { const s = document.getElementById('floating-sheet').getBoundingClientRect(); const rows = [...document.querySelectorAll('#amenu .am-page.on .am-row')];
+    return { fit: rows.every(r => { const b = r.getBoundingClientRect(); return b.left >= s.left && b.right <= s.right + 1; }), tall: rows.every(r => r.getBoundingClientRect().height >= 44), grid: [...document.querySelectorAll('#panel-controls > .card')].filter(c => c.offsetParent !== null).length,
+      zoom: document.querySelector('#am-zoom-row .pct').textContent };
   });
-  check('menu keeps touch actions as buttons (Find, Reader, Save, PDF, Full, Sleep)', ['Find', 'Reader', 'Save', 'PDF', 'Full', 'Sleep'].every(w => menu.txt.some(t => t.includes(w))), JSON.stringify(menu.txt));
-  check('menu has no Extensions button on Android', !menu.ext);
-  check('Reset Settings is in the menu', menu.txt.some(t => t.includes('Reset')), JSON.stringify(menu.txt));
-  check('shortcut list hidden without a hardware keyboard', !menu.keysShown);
-  check('no Windows only text in the menu', !menu.pcText);
-  const btnsFit = await page.evaluate(() => [...document.querySelectorAll('#panel-controls .menu-row .pill-btn')].filter(b => b.offsetParent !== null).every(b => b.getBoundingClientRect().right <= document.getElementById('floating-sheet').getBoundingClientRect().right + 1));
-  check('menu buttons stay inside the menu on a phone', btnsFit);
-  await page.evaluate(() => window.__androidKeyboard(true));
+  check('menu rows fit the sheet at touch height; the old button grid is gone; zoom shows 100%', mfit.fit && mfit.tall && mfit.grid === 0 && mfit.zoom === '100%', JSON.stringify(mfit));
   sent.length = 0;
+  await page.evaluate(() => document.querySelector('#am-zoom-row .am-zoom button:last-child').click());
+  check('Page Zoom + sends ZOOM_IN and keeps the menu open', sent.includes('ZOOM_IN') && await page.evaluate(() => activeDrawer === 'controls'), JSON.stringify(sent));
+  await page.evaluate(() => window.__androidMenu('tab'));
+  const tabRows = await rowsOf('tab');
+  check('Tab Actions submenu', JSON.stringify(tabRows) === JSON.stringify(['New Tab', 'New Private Tab', 'New Window', 'Window Beside', 'Split View', 'Sleep Background Tabs', 'Playback Speed', 'Save Page Offline', 'Save as PDF', 'Command Palette']), JSON.stringify(tabRows));
+  await page.evaluate(() => window.__androidMenu('privacy'));
+  const priv = await page.evaluate(() => ({ rows: [...document.querySelectorAll('#amenu .am-page[data-page="privacy"] .am-row .am-l')].map(e => e.textContent),
+    site: !!document.querySelector('#amenu .am-page[data-page="privacy"] #site-toggles-grid .toggle-tile') }));
+  check('Privacy and Security: blocker, permissions, passwords, then this site\'s switches', JSON.stringify(priv.rows) === JSON.stringify(['Ad Blocker and Filter Lists', 'Site Permissions', 'Passwords']) && priv.site, JSON.stringify(priv));
+  await page.evaluate(() => window.__androidMenu('settings'));
+  await page.waitForTimeout(250);
+  const menu = await page.evaluate(() => {
+    const pg = document.querySelector('#amenu .am-page[data-page="settings"]');
+    const keys = document.getElementById('menu-keys');
+    const tiles = [...pg.querySelectorAll('#global-toggles-grid .toggle-tile')].filter(t => t.offsetParent !== null);
+    return { reset: [...pg.querySelectorAll('button')].some(b => b.offsetParent !== null && /Reset/.test(b.textContent)), keysShown: keys && getComputedStyle(keys).display !== 'none',
+      ext: !!document.querySelector('#panel-controls [onclick*="toggleDrawer(\'extensions\'"]:not([style*="none"])') && [...document.querySelectorAll('#panel-controls [onclick*="toggleDrawer(\'extensions\'"]')].some(e => e.offsetParent !== null),
+      oneCol: tiles.length > 5 && tiles.every(t => Math.abs(t.getBoundingClientRect().left - tiles[0].getBoundingClientRect().left) < 2),
+      cut: tiles.filter(t => { const sp = t.querySelector('span'); return sp && sp.scrollWidth > sp.clientWidth + 1; }).length,
+      pip: tiles.some(t => /PiP/.test(t.textContent)),
+      pcText: /this PC|Windows Hello|Ctrl\+Alt\+N|Win\+Shift|Little Window|Shift-Click/.test(document.body.innerText) };
+  });
+  check('Settings submenu: switches in one column, none cut off, no PiP switch', menu.oneCol && menu.cut === 0 && !menu.pip, JSON.stringify(menu));
+  check('menu has no Extensions button on Android', !menu.ext);
+  check('Reset Settings is in Settings', menu.reset);
+  check('shortcut list hidden without a hardware keyboard', !menu.keysShown);
+  check('no Windows only text in the menu', !menu.pcText, JSON.stringify(menu));
+  await page.screenshot({ path: path.join(out, 'phone-light-controls-settings.png') });
+  await page.evaluate(() => window.__androidKeyboard(true));
   const kb = await page.evaluate(() => { const k = document.getElementById('menu-keys'); return { shown: getComputedStyle(k).display !== 'none', ctrlSlash: /Ctrl\+\//.test(k.textContent), save: /Ctrl\+S/.test(k.textContent) }; });
   check('with a hardware keyboard the shortcut list shows (Android keys, Ctrl+/)', kb.shown && kb.ctrlSlash && kb.save, JSON.stringify(kb));
   await page.evaluate(() => window.__androidKeyboard(false));
-  await page.evaluate(() => { const r = [...document.querySelectorAll('#panel-controls .menu-row .pill-btn')].find(b => b.textContent.includes('Reader')); r.click(); });
-  check('Reader button sends READER_MODE', sent.includes('READER_MODE'), JSON.stringify(sent));
+  await page.evaluate(() => document.querySelector('#amenu .am-page.on .am-back').click());
+  check('Back returns to the main list', await page.evaluate(() => document.querySelector('#amenu .am-page.on').dataset.page === 'main'));
+  sent.length = 0;
+  await page.evaluate(() => window.renderChromeState(Object.assign(makeState(), { active_reader_available: true })));
+  await page.evaluate(() => [...document.querySelectorAll('#amenu .am-row')].find(b => b.textContent.includes('Show Reader')).click());
+  check('Show Reader sends READER_MODE', sent.includes('READER_MODE'), JSON.stringify(sent));
   await page.evaluate(() => { if (activeDrawer) closeDrawer(); });
   await page.waitForTimeout(300);
   await page.evaluate(() => { const s = makeState(); s.tabs[0].url = s.active_url = 'https://github.com/asanaim/ShunnoBrowser-Android/blob/main/app/src/main/java/io/github/asanaim/shunno/host/MainActivity.kt'; window.renderChromeState(s); });
@@ -228,16 +275,18 @@ async function tabGridChecks(browser, dark) {
   await page.screenshot({ path: path.join(out, 'phone-long-address.png') });
   await page.evaluate(() => { if (activeDrawer !== 'controls') toggleDrawer('controls', document.getElementById('btn-controls')); });
   await page.waitForTimeout(400);
-  // Address bar at the bottom (Android setting).
+  // Address bar at the bottom (Android setting), in Settings.
+  await page.evaluate(() => window.__androidMenu('settings'));
+  await page.waitForTimeout(250);
   sent.length = 0;
   const lay = await page.evaluate(() => {
     const a = document.getElementById('android-bar-select'), c = document.getElementById('auto-archive-select');
     const ra = a.closest('.toggle-tile').getBoundingClientRect(), rc = c.closest('.toggle-tile').getBoundingClientRect();
-    const order = [...document.querySelectorAll('#panel-controls > .card')].map(x => x.id || (x.querySelector('.card-title') || {}).textContent);
+    const order = [...document.querySelectorAll('#amenu .am-page[data-page="settings"] > .card')].map(x => x.id || (x.querySelector('.card-title') || {}).textContent);
     return { sameRow: Math.abs(ra.top - rc.top) < 2, order, help: !!document.getElementById('android-us-help') };
   });
-  check('address bar and close unused tabs share one row', lay.sameRow, JSON.stringify(lay));
-  check('Controls order: site, search engines, user scripts, diagnostics', /🌐/.test(lay.order[1]) && /Search/.test(lay.order[2]) && /User Scripts/.test(lay.order[3]) && lay.order[4] === 'android-diag', JSON.stringify(lay.order));
+  check('address bar and idle tabs settings are shown in Settings', await page.evaluate(() => ['android-bar-select', 'auto-archive-select'].every(id => document.getElementById(id).offsetParent !== null)), JSON.stringify(lay));
+  check('Settings order: controls, search engines, user scripts, diagnostics', /Search/.test(lay.order[1]) && /User Scripts/.test(lay.order[2]) && lay.order[3] === 'android-diag', JSON.stringify(lay.order));
   check('user scripts card explains what a user script is', lay.help);
   await page.selectOption('#android-bar-select', 'bottom');
   check('Address bar setting sends ANDROID_BAR:bottom', sent.includes('ANDROID_BAR:bottom'), JSON.stringify(sent));
@@ -296,6 +345,8 @@ async function tabGridChecks(browser, dark) {
   await page.evaluate(() => window.__androidBar(false));
   await page.waitForTimeout(200);
   check('top mode restores the toolbar at the top', await page.evaluate(() => Math.round(document.querySelector('.chrome-shell').getBoundingClientRect().top) === 0));
+  await page.evaluate(() => window.__androidMenu('settings'));
+  await page.waitForTimeout(250);
   sent.length = 0;
   const diag = await page.$('#android-diag button');
   if (diag) await diag.click();

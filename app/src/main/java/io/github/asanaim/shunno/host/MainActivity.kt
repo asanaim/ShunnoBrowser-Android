@@ -399,6 +399,7 @@ open class MainActivity : Activity() {
         }
         WebViewCompat.addDocumentStartJavaScript(c, assetText("android/adapter.js"), setOf(CHROME_ORIGIN))
         WebViewCompat.addDocumentStartJavaScript(c, assetText("android/tabgrid.js"), setOf(CHROME_ORIGIN))
+        WebViewCompat.addDocumentStartJavaScript(c, assetText("android/menu.js"), setOf(CHROME_ORIGIN))
         WebViewCompat.addWebMessageListener(c, "shunnoUi", setOf(CHROME_ORIGIN)) { _, message, origin, isMainFrame, _ ->
             if (isMainFrame && origin.toString() == CHROME_ORIGIN) message.data?.let(::onChromeMessage)
         }
@@ -816,6 +817,13 @@ open class MainActivity : Activity() {
         streams.clear()
         ytCache[t.id]?.let { e -> if (YouTube.videoId(t.url) == e.id) addYtStreams(t, e) }
         layoutViews()
+    }
+
+    /** Closes every normal (or every private) tab; a New Tab stays when nothing else would. */
+    private fun closeAllTabs(private: Boolean) {
+        if (tabs.none { it.incognito == private }) return
+        if (tabs.all { it.incognito == private }) newTab(Store.NEWTAB, incognito = false, at = tabs.size)
+        for (i in tabs.indices.reversed()) if (tabs[i].incognito == private) closeTab(i)
     }
 
     private fun closeTab(idx: Int) {
@@ -2282,6 +2290,12 @@ open class MainActivity : Activity() {
                 evalChrome("window.__androidBar && window.__androidBar(${g.addressBarBottom});")
                 layoutViews()
             }
+            // Safari menu: Share (the system share sheet with the page address) and the tab
+            // overview's Close All Tabs (normal or private side).
+            cmd == "SHARE_PAGE" -> t?.takeIf { Hosts.isHttpUrl(it.url) }?.let { tab ->
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, tab.title).putExtra(Intent.EXTRA_TEXT, tab.url), null))
+            }
+            cmd.startsWith("CLOSE_ALL_TABS:") -> closeAllTabs(arg(cmd) == "private")
             cmd == "ANDROID_DIAG" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, "Shunno diagnostics").putExtra(Intent.EXTRA_TEXT, Diag.report(this)), "Share diagnostics"))
             cmd == "BACK" -> goBack()

@@ -127,6 +127,8 @@
     [/Stored only on this PC, encrypted with your Windows account\. Showing or copying a password asks for Windows Hello\./g,
       'Stored only on this phone, encrypted with a key in Android\'s key store. Showing or copying a password asks for your screen lock.'],
     [/Little Shunno Window \(Ctrl\+Alt\+N\)/g, 'Window Beside (split screen)'],
+    [/Links in Little Window/g, 'Links in Window Beside'],
+    [/Shift-Click Peek/g, 'Link Preview (Peek)'],
     // Downloads empty state: a phone has no hover; a tap over a video shows its download button.
     [/^Hover a video or file to download it/, 'Tap a video or file to download it']
   ];
@@ -443,6 +445,7 @@
     Object.defineProperty(window, '__androidShortcutList', {
       value: function () {
         if (typeof activeDrawer !== 'undefined' && activeDrawer !== 'controls' && typeof toggleDrawer === 'function') toggleDrawer('controls', document.getElementById('btn-controls'));
+        if (typeof window.__androidMenu === 'function') window.__androidMenu('settings');
         var k = document.getElementById('menu-keys');
         if (k) { k.open = true; setTimeout(function () { k.scrollIntoView({ block: 'nearest' }); }, 60); }
       },

@@ -116,6 +116,8 @@
     '.atg-shot{aspect-ratio:var(--atg-ratio,3/4)!important}',
     // Mini start page on a New Tab card (Safari shows the Start Page there).
     '.atg-start{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;padding:16% 10px 8px;gap:9px;background:var(--bg)}',
+    '.atg-start{padding-top:12px!important}',
+    '.atg-start .sp{font-size:12px;font-weight:600;color:var(--text);margin-bottom:6px}',
     '.atg-start .lg{width:34px;height:34px}',
     '.atg-start .lg svg{width:34px;height:34px}',
     '.atg-start .cap{align-self:flex-start;margin-left:6px;font-size:10px;font-weight:700;color:var(--text)}',
@@ -131,7 +133,45 @@
     '#android-tabs-menu button:first-child{border-top:0}',
     '#android-tabs-menu button.red{color:var(--red)}',
     '#android-tabs-menu button:active{background:var(--input-bg)}',
-    '#android-tabs-scrim{position:fixed;inset:0;z-index:59}'
+    '#android-tabs-scrim{position:fixed;inset:0;z-index:59}',
+    // ---- Safari 26 overview: round glass buttons at the top (search, more), cards with a light
+    // close button and the title left aligned under them, and a floating bottom bar (+, Private |
+    // Tabs, a blue check for Done). Recently closed tabs only on request (More) or while searching.
+    '#android-tabgrid{background:linear-gradient(180deg,#eceef3,#e3e5ec)}',
+    'body.dark #android-tabgrid{background:linear-gradient(180deg,#1c1c1f,#111113)}',
+    '.atg-glass{background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.9);box-shadow:0 2px 10px rgba(0,0,0,.10),inset 0 1px 0 rgba(255,255,255,.8);',
+    '  -webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}',
+    'body.dark .atg-glass,#android-tabgrid.private-mode .atg-glass{background:rgba(60,60,67,.55);border-color:rgba(255,255,255,.12);box-shadow:0 2px 10px rgba(0,0,0,.4)}',
+    '.atg-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 8px}',
+    '.atg-circle{flex:0 0 auto;width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text);cursor:pointer;padding:0}',
+    '.atg-circle svg{width:20px;height:20px}',
+    '.atg-top .atg-search{display:none;flex:1}',
+    '.atg-cancel{display:none;border:0;background:transparent;color:var(--blue);font:inherit;font-size:16px;padding:0 2px;cursor:pointer}',
+    '#android-tabgrid.searching .atg-circle{display:none}',
+    '#android-tabgrid.searching .atg-top .atg-search,#android-tabgrid.searching .atg-cancel{display:flex}',
+    '.atg-closed{display:none}',
+    '#android-tabgrid.show-closed .atg-closed,#android-tabgrid.searching .atg-closed{display:block}',
+    '.atg-scroll{padding-bottom:96px}',
+    '.atg-shot{border-radius:22px!important;border:0!important;box-shadow:0 1px 3px rgba(0,0,0,.08),0 6px 18px rgba(0,0,0,.10)!important;background:#fff}',
+    'body.dark .atg-shot{background:#2c2c2e}',
+    '.atg-card.cur .atg-shot{box-shadow:0 0 0 3px var(--blue),0 6px 18px rgba(0,0,0,.12)!important}',
+    '.atg-x{top:8px!important;right:8px!important;width:30px!important;height:30px!important;background:rgba(255,255,255,.78)!important;color:#3c3c43!important;',
+    '  box-shadow:0 1px 4px rgba(0,0,0,.15)}',
+    'body.dark .atg-x{background:rgba(60,60,67,.7)!important;color:#fff!important}',
+    '.atg-label{justify-content:flex-start!important;margin-top:9px!important;padding:0 6px!important;font-size:15px!important;font-weight:600;line-height:19px!important}',
+    '.atg-label .atg-fav{width:18px;height:18px}',
+    '.atg-bar{position:absolute;left:0;right:0;bottom:0;display:flex!important;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px calc(env(safe-area-inset-bottom,0px) + 14px)!important;',
+    '  background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.06))!important;border:0!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;pointer-events:none}',
+    '.atg-bar > *{pointer-events:auto}',
+    '.atg-new{width:54px!important;height:54px!important;color:var(--text)!important}',
+    '.atg-new svg{width:24px;height:24px}',
+    '.atg-seg{padding:4px!important;border-radius:28px!important;height:54px;box-sizing:border-box;align-items:center}',
+    '.atg-seg button{height:44px!important;min-width:96px!important;border-radius:22px!important;font-size:17px!important;font-weight:500!important;color:var(--muted)!important}',
+    '.atg-seg button.on{background:rgba(255,255,255,.95)!important;color:var(--text)!important;box-shadow:0 1px 4px rgba(0,0,0,.12)!important;font-weight:600!important}',
+    'body.dark .atg-seg button.on,#android-tabgrid.private-mode .atg-seg button.on{background:rgba(120,120,128,.6)!important}',
+    '.atg-done{width:54px!important;height:54px!important;padding:0!important;border-radius:50%!important;background:var(--blue)!important;color:#fff!important;display:flex!important;',
+    '  align-items:center;justify-content:center;box-shadow:0 3px 12px rgba(10,132,255,.4)}',
+    '.atg-done svg{width:24px;height:24px}'
   ].join('\n');
 
   var ICON = {
@@ -147,6 +187,8 @@
     shunno: '<svg viewBox="0 0 28 28" fill="none"><rect x="0.5" y="0.5" width="27" height="27" rx="7.5" fill="#0A84FF"/><path d="M21.50 12.27A7.70 7.70 0 1 1 15.73 6.50" stroke="white" stroke-width="3.30" stroke-linecap="round" fill="none"/><circle cx="19.44" cy="8.56" r="1.98" fill="#FFC43D"/></svg>'
   };
 
+  var DOTS = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+  var CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   var root, gridEl, closedEl, scrollEl, inputEl, searchBox, segN, segP;
 
   function build() {
@@ -161,13 +203,16 @@
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'All tabs');
     root.innerHTML =
-      '<div class="atg-top atg-anim"><label class="atg-search">' + ICON.search +
+      '<div class="atg-top atg-anim"><button class="atg-circle atg-glass" id="atg-sbtn" type="button" aria-label="Search tabs">' + ICON.search.replace(/width="15" height="15"/, '') + '</button>' +
+      '<label class="atg-search">' + ICON.search +
       '<input id="atg-q" type="search" placeholder="Search tabs" autocomplete="off" enterkeyhint="search">' +
-      '<button class="atg-clear" type="button" aria-label="Clear search">✕</button></label></div>' +
+      '<button class="atg-clear" type="button" aria-label="Clear search">✕</button></label>' +
+      '<button class="atg-cancel" id="atg-cancel" type="button">Cancel</button>' +
+      '<button class="atg-circle atg-glass" id="atg-more" type="button" aria-label="More">' + DOTS + '</button></div>' +
       '<div class="atg-scroll atg-anim"><div class="atg-grid" id="atg-grid"></div><div class="atg-closed" id="atg-closed"></div></div>' +
-      '<div class="atg-bar"><button class="atg-new" id="atg-new" type="button" title="New Tab" aria-label="New Tab">' + ICON.plus + '</button>' +
-      '<div class="atg-seg" role="tablist"><button type="button" id="atg-seg-p" role="tab">Private</button><button type="button" id="atg-seg-n" role="tab">Tabs</button></div>' +
-      '<button class="atg-done" id="atg-done" type="button">Done</button></div>';
+      '<div class="atg-bar"><button class="atg-new atg-circle atg-glass" id="atg-new" type="button" title="New Tab" aria-label="New Tab">' + ICON.plus + '</button>' +
+      '<div class="atg-seg atg-glass" role="tablist"><button type="button" id="atg-seg-p" role="tab">Private</button><button type="button" id="atg-seg-n" role="tab">Tabs</button></div>' +
+      '<button class="atg-done" id="atg-done" type="button" aria-label="Done">' + CHECK + '</button></div>';
     document.body.appendChild(root);
     gridEl = root.querySelector('#atg-grid');
     closedEl = root.querySelector('#atg-closed');
@@ -180,6 +225,12 @@
     inputEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inputEl.blur(); } });
     root.querySelector('.atg-clear').addEventListener('click', function (e) { e.preventDefault(); inputEl.value = ''; query = ''; searchBox.classList.remove('has-q'); render(true); });
     root.querySelector('#atg-done').addEventListener('click', function () { hide(); });
+    root.querySelector('#atg-sbtn').addEventListener('click', function () { root.classList.add('searching'); inputEl.focus(); });
+    root.querySelector('#atg-cancel').addEventListener('click', function () {
+      root.classList.remove('searching');
+      inputEl.value = ''; query = ''; searchBox.classList.remove('has-q'); inputEl.blur(); render(true);
+    });
+    root.querySelector('#atg-more').addEventListener('click', function (e) { moreMenu(e.currentTarget); });
     root.querySelector('#atg-new').addEventListener('click', newTab);
     segN.addEventListener('click', function () { setMode('normal'); });
     segP.addEventListener('click', function () { setMode('private'); });
@@ -227,7 +278,7 @@
   function startHtml() {
     var icons = [].slice.call(document.querySelectorAll('.fav-tile:not(.add) .fav-ic')).slice(0, 8)
       .map(function (n) { return '<span>' + n.innerHTML + '</span>'; }).join('');
-    return '<div class="atg-start"><span class="lg">' + ICON.shunno + '</span>' +
+    return '<div class="atg-start"><span class="sp">Start Page</span><span class="lg">' + ICON.shunno + '</span>' +
       (icons ? '<span class="cap">Favorites</span><div class="favs">' + icons + '</div>' : '') + '</div>';
   }
   function cardHtml(x, cur, group) {
@@ -350,6 +401,7 @@
     query = '';
     inputEl.value = '';
     searchBox.classList.remove('has-q');
+    root.classList.remove('searching', 'show-closed');
     open = true;
     lastKey = '';
     root.classList.remove('leaving');
@@ -537,6 +589,42 @@
   function closeMenu() {
     if (menuEl) { menuEl.remove(); menuEl = null; }
     if (scrimEl) { scrimEl.remove(); scrimEl = null; }
+  }
+  /** An iOS style menu of [label, className, run] rows next to [anchor]. */
+  function menuAt(anchor, items, alignLeft) {
+    closeMenu();
+    scrimEl = document.createElement('div');
+    scrimEl.id = 'android-tabs-scrim';
+    scrimEl.onclick = closeMenu;
+    menuEl = document.createElement('div');
+    menuEl.id = 'android-tabs-menu';
+    menuEl.setAttribute('role', 'menu');
+    items.forEach(function (it) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.textContent = it[0];
+      if (it[1]) b.className = it[1];
+      b.onclick = function () { closeMenu(); it[2](); };
+      menuEl.appendChild(b);
+    });
+    document.body.appendChild(scrimEl);
+    document.body.appendChild(menuEl);
+    var r = anchor.getBoundingClientRect();
+    if (alignLeft) { menuEl.style.left = Math.max(8, r.left) + 'px'; menuEl.style.transformOrigin = 'top left'; }
+    else menuEl.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+    menuEl.style.top = (r.bottom + 8) + 'px';
+  }
+  /** The overview's More: Recently Closed Tabs, Close All Tabs (asked again, as Safari does). */
+  function moreMenu(anchor) {
+    var s = st();
+    var priv = mode === 'private';
+    var n = s && s.tabs ? s.tabs.filter(function (t) { return !!t.incognito === priv; }).length : 0;
+    var items = [['Recently Closed Tabs', '', function () { root.classList.add('show-closed'); msg('CLOSED_TABS_GET'); setTimeout(function () { closedEl.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60); }]];
+    if (n) items.push(['Close All ' + n + (n === 1 ? ' Tab' : ' Tabs'), 'red', function () {
+      menuAt(anchor, [['Close All ' + n + (n === 1 ? ' Tab' : ' Tabs'), 'red', function () { msg('CLOSE_ALL_TABS:' + (priv ? 'private' : 'normal')); if (!priv) hide(); }], ['Cancel', '', function () {}]]);
+    }]);
+    menuAt(anchor, items);
   }
   function openMenu(anchor) {
     closeMenu();
