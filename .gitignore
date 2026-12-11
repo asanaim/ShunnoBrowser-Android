@@ -26,3 +26,4 @@ Thumbs.db
 # UI tests
 tests/ui/node_modules/
 tests/ui/out/
+node_modules
