@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.4 (2026-12-11)
+
+### Changed
+- Tabs follow Safari on iPhone: on a phone width there is no tab strip; the toolbar has Safari's
+  tabs button (two squares) before More. Tap opens the tab overview; long press offers Close This
+  Tab, New Private Tab and New Tab. Wider windows (tablets, BlueStacks in landscape) keep the strip,
+  as Safari on iPad does.
+- Tab overview: two cards per row on a phone, with Safari's card shape; a New Tab card shows a small
+  Start Page (emblem and Favorites) instead of a bare icon.
+- Download settings: back inline under the link field as in 1.1.2 (the list stays visible), now one
+  compact Cupertino block: Connections, Start, At once, Speed and When done as captioned pull-down
+  pickers; one "Save to Download / folder" row with Set and reset; the batch hint and More
+  (DASH merge, CSV export) in a footnote line. Replaces 1.1.3's separate Download Settings page.
+- Download filters are an iOS segmented control with short labels: All, Active, Done, Paused, Failed.
+
 ## 1.1.3 (2026-12-11)
 
 ### Added

@@ -104,7 +104,34 @@
     // The tab count button at the end of the tab strip (Safari and Chrome: a rounded square with the count).
     '#android-tabs-btn{flex:0 0 auto;width:30px;height:26px;margin-left:2px;border:0;border-radius:7px;background:transparent;color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}',
     '#android-tabs-btn span{min-width:17px;height:17px;padding:0 3px;box-sizing:border-box;border:1.7px solid currentColor;border-radius:5px;font-size:10.5px;font-weight:700;line-height:14px;text-align:center;font-family:-apple-system,"SF Pro Text",Roboto,system-ui,sans-serif}',
-    '#android-tabs-btn:active{background:var(--input-bg)}'
+    '#android-tabs-btn:active{background:var(--input-bg)}',
+    // Safari on iPhone has no tab strip: on a phone width the strip goes and the toolbar gets the tabs
+    // button (two squares with the count); tap opens the overview, long press the New Tab / New
+    // Private Tab / Close This Tab menu. Wider screens keep the strip, as Safari on iPad does.
+    'html.phone #tab-bar{display:none!important}',
+    '#android-tabs-tb{display:none;position:relative}',
+    'html.phone #android-tabs-tb{display:inline-flex;align-items:center;justify-content:center}',
+    '#android-tabs-tb svg{width:19px;height:19px}',
+    'html.phone .atg-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 16px}',
+    '.atg-shot{aspect-ratio:var(--atg-ratio,3/4)!important}',
+    // Mini start page on a New Tab card (Safari shows the Start Page there).
+    '.atg-start{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;padding:16% 10px 8px;gap:9px;background:var(--bg)}',
+    '.atg-start .lg{width:34px;height:34px}',
+    '.atg-start .lg svg{width:34px;height:34px}',
+    '.atg-start .cap{align-self:flex-start;margin-left:6px;font-size:10px;font-weight:700;color:var(--text)}',
+    '.atg-start .favs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 6px;width:100%;padding:0 4px;box-sizing:border-box}',
+    '.atg-start .favs > *{width:26px;height:26px;margin:0 auto;border-radius:7px;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff}',
+    '.atg-start .favs img{width:100%;height:100%}',
+    // Long press menu of the tabs button (iOS context menu).
+    '#android-tabs-menu{position:fixed;z-index:60;min-width:210px;border-radius:13px;overflow:hidden;background:var(--glass);border:1px solid var(--border);',
+    '  -webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);box-shadow:0 10px 40px rgba(0,0,0,.25);',
+    '  font-family:-apple-system,"SF Pro Text",Roboto,system-ui,sans-serif;transform-origin:top right;animation:atgPop .16s cubic-bezier(.32,.72,0,1)}',
+    '@keyframes atgPop{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}',
+    '#android-tabs-menu button{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;padding:12px 16px;border:0;border-top:1px solid var(--border);background:transparent;color:var(--text);font:inherit;font-size:15px;text-align:left;cursor:pointer}',
+    '#android-tabs-menu button:first-child{border-top:0}',
+    '#android-tabs-menu button.red{color:var(--red)}',
+    '#android-tabs-menu button:active{background:var(--input-bg)}',
+    '#android-tabs-scrim{position:fixed;inset:0;z-index:59}'
   ].join('\n');
 
   var ICON = {
@@ -196,6 +223,13 @@
     if (f) return '<span class="atg-big" style="background:var(--input-bg)"><img alt="" src="' + esc(f) + '"></span>';
     return typeof siteIcon === 'function' ? siteIcon(t.url, t.title, 'atg-big') : '<span class="atg-big"></span>';
   }
+  /** A small Start Page: the emblem and the first eight Favorites, as on the New Tab page. */
+  function startHtml() {
+    var icons = [].slice.call(document.querySelectorAll('.fav-tile:not(.add) .fav-ic')).slice(0, 8)
+      .map(function (n) { return '<span>' + n.innerHTML + '</span>'; }).join('');
+    return '<div class="atg-start"><span class="lg">' + ICON.shunno + '</span>' +
+      (icons ? '<span class="cap">Favorites</span><div class="favs">' + icons + '</div>' : '') + '</div>';
+  }
   function cardHtml(x, cur, group) {
     var t = x.t;
     var th = thumbs[String(t.id)];
@@ -204,7 +238,7 @@
     var style = group ? ' style="--tg:' + esc(group.color) + '"' : '';
     var shot = th && !isHome(t)
       ? '<img class="thumb" alt="" src="' + esc(th) + '">'
-      : '<div class="atg-ph">' + bigIcon(t) + '<span class="h">' + esc(isHome(t) ? 'New Tab' : host(t.url) || title) + '</span></div>';
+      : (isHome(t) && !t.incognito ? startHtml() : '<div class="atg-ph">' + bigIcon(t) + '<span class="h">' + esc(isHome(t) ? 'New Tab' : host(t.url) || title) + '</span></div>');
     var badges = '';
     if (t.pinned) badges += '<span class="atg-badge" title="Pinned">' + ICON.pin + '</span>';
     if (t.sleeping) badges += '<span class="atg-badge" title="Sleeping">' + ICON.moon + '</span>';
@@ -286,10 +320,16 @@
   }
 
   function updateCount(s) {
-    var b = document.getElementById('android-tabs-btn');
-    if (!b || !s) return;
+    if (!s) return;
     var n = (s.tabs || []).length;
     var label = n > 99 ? '∞' : String(n);
+    var tb = document.getElementById('android-tabs-tb');
+    if (tb) {
+      tb.title = n === 1 ? '1 tab' : n + ' tabs';
+      tb.setAttribute('aria-label', 'Tabs, ' + n + ' open');
+    }
+    var b = document.getElementById('android-tabs-btn');
+    if (!b) return;
     var sp = b.firstChild;
     if (sp && sp.textContent !== label) sp.textContent = label;
     b.title = n === 1 ? '1 tab' : n + ' tabs';
@@ -299,6 +339,9 @@
   // ---------------------------------------------------------------- Show and hide
   function show() {
     if (!build()) return;
+    closeMenu();
+    // Card shape: about 2:3 on a phone, as Safari's (taller than wide, shorter than the screen).
+    root.style.setProperty('--atg-ratio', document.documentElement.classList.contains('phone') ? '0.68' : '0.75');
     var s = st();
     if (typeof activeDrawer !== 'undefined' && activeDrawer && typeof closeDrawer === 'function') closeDrawer();
     clearTimeout(hideTimer);
@@ -318,6 +361,8 @@
     msg('CLOSED_TABS_GET');
     // The current tab in view (Safari scrolls the grid to it).
     var c = gridEl.querySelector('.atg-card.cur');
+    if (c) c.scrollIntoView({ block: 'center' });
+    c = null;
     if (c) c.scrollIntoView({ block: 'center' });
   }
   function hide() {
@@ -483,8 +528,73 @@
     }
     updateCount(st());
   }
+  // ---------------------------------------------------------------- Phone toolbar (Safari on iPhone)
+  function phoneWidth() {
+    var on = window.innerWidth < 600;
+    document.documentElement.classList.toggle('phone', on);
+  }
+  var menuEl = null, scrimEl = null;
+  function closeMenu() {
+    if (menuEl) { menuEl.remove(); menuEl = null; }
+    if (scrimEl) { scrimEl.remove(); scrimEl = null; }
+  }
+  function openMenu(anchor) {
+    closeMenu();
+    var s = st();
+    var cur = s && s.tabs && s.tabs[s.active_tab];
+    scrimEl = document.createElement('div');
+    scrimEl.id = 'android-tabs-scrim';
+    scrimEl.onclick = closeMenu;
+    menuEl = document.createElement('div');
+    menuEl.id = 'android-tabs-menu';
+    menuEl.setAttribute('role', 'menu');
+    var items = [['Close This Tab', 'red', function () { if (s) msg('CLOSE_TAB:' + s.active_tab); }],
+      ['New Private Tab', '', function () { msg('NEW_INCOGNITO'); }],
+      ['New Tab', '', function () { msg('NEW_TAB'); }]];
+    if (!cur) items.shift();
+    items.forEach(function (it) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.textContent = it[0];
+      if (it[1]) b.className = it[1];
+      b.onclick = function () { closeMenu(); it[2](); };
+      menuEl.appendChild(b);
+    });
+    document.body.appendChild(scrimEl);
+    document.body.appendChild(menuEl);
+    var r = anchor.getBoundingClientRect();
+    var bottom = document.documentElement.classList.contains('bar-bottom');
+    menuEl.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+    if (bottom) { menuEl.style.bottom = (window.innerHeight - r.top + 6) + 'px'; menuEl.style.transformOrigin = 'bottom right'; }
+    else menuEl.style.top = (r.bottom + 6) + 'px';
+    msg('SHEET:1'); // the toolbar takes the whole window (and the touches) while the menu is up
+    var restore = function () { msg('SHEET:0'); };
+    scrimEl.addEventListener('click', restore);
+    menuEl.addEventListener('click', restore);
+  }
+  function addToolbarButton() {
+    var ctl = document.getElementById('btn-controls');
+    if (!ctl || document.getElementById('android-tabs-tb')) return;
+    var b = document.createElement('button');
+    b.id = 'android-tabs-tb';
+    b.className = 'tb';
+    b.type = 'button';
+    b.title = 'Tabs';
+    // Safari's tabs glyph: two overlapping rounded squares.
+    b.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2" y="6" width="12" height="12" rx="3"/><path d="M6 6V5a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-1"/></svg>';
+    var timer = null, long = false;
+    b.addEventListener('pointerdown', function () { long = false; clearTimeout(timer); timer = setTimeout(function () { long = true; openMenu(b); }, 450); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { b.addEventListener(ev, function () { clearTimeout(timer); }); });
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    b.addEventListener('click', function () { if (long) { long = false; return; } show(); });
+    ctl.parentNode.insertBefore(b, ctl);
+  }
   function hook() {
     build();
+    phoneWidth();
+    window.addEventListener('resize', phoneWidth);
+    addToolbarButton();
     addButton();
     var f = window.renderChromeState;
     if (typeof f === 'function' && !f.__tabgrid) {

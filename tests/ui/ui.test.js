@@ -47,10 +47,12 @@ async function tabGridChecks(browser, dark) {
   const tag = dark ? 'dark' : 'light';
   const G = await toolbar(browser, 412, 915, dark, true, gridState());
   const p = G.page;
-  const btn = await p.evaluate(() => { const b = document.getElementById('android-tabs-btn'); return b ? { text: b.textContent.trim(), shown: b.offsetParent !== null, inBar: !!b.closest('#tab-bar') } : null; });
-  check(`tab grid ${tag}: tab count button in the tab strip shows the number of tabs`, btn && btn.shown && btn.inBar && btn.text === '6', JSON.stringify(btn));
+  // Safari on iPhone: no tab strip; the toolbar's tabs button opens the overview.
+  const btn = await p.evaluate(() => { const b = document.getElementById('android-tabs-tb'); return b ? { title: b.title, shown: b.offsetParent !== null,
+    strip: getComputedStyle(document.getElementById('tab-bar')).display, beforeMore: b.nextElementSibling && b.nextElementSibling.id === 'btn-controls' } : null; });
+  check(`tab grid ${tag}: phone has no tab strip; toolbar tabs button before More, 6 tabs`, btn && btn.shown && btn.strip === 'none' && btn.beforeMore && btn.title === '6 tabs', JSON.stringify(btn));
   G.sent.length = 0;
-  await p.click('#android-tabs-btn');
+  await p.click('#android-tabs-tb');
   await p.waitForTimeout(450);
   const g = await p.evaluate(() => {
     const root = document.getElementById('android-tabgrid');
@@ -129,18 +131,40 @@ async function tabGridChecks(browser, dark) {
   check(`tab grid ${tag}: + on the Private side opens a private tab and closes the grid`, G.sent.includes('NEW_INCOGNITO') && G.sent.includes('TAB_GRID:0'), JSON.stringify(G.sent));
 
   // Tap a card: switch to it; Back from the host closes the grid.
-  await p.click('#android-tabs-btn');
+  await p.click('#android-tabs-tb');
   await p.waitForTimeout(350);
   G.sent.length = 0;
   await p.click('.atg-card[data-i="2"] .atg-shot');
   await p.waitForTimeout(350);
   check(`tab grid ${tag}: tapping a card switches to it and closes the grid`, G.sent.includes('SWITCH_TAB:2') && G.sent.includes('TAB_GRID:0') && await p.evaluate(() => getComputedStyle(document.getElementById('android-tabgrid')).display === 'none'), JSON.stringify(G.sent));
-  await p.evaluate(() => document.getElementById('btn-tabsearch').click());
+  await p.click('#android-tabs-tb');
   await p.waitForTimeout(350);
   G.sent.length = 0;
   const back = await p.evaluate(() => window.__androidTabGrid(false));
   await p.waitForTimeout(350);
-  check(`tab grid ${tag}: Shunno emblem opens the grid; host Back closes it`, back === false && G.sent.includes('TAB_GRID:0'), JSON.stringify(G.sent));
+  check(`tab grid ${tag}: host Back closes the grid`, back === false && G.sent.includes('TAB_GRID:0'), JSON.stringify(G.sent));
+  // Long press on the tabs button: Close This Tab, New Private Tab, New Tab (Safari's menu).
+  G.sent.length = 0;
+  await p.dispatchEvent('#android-tabs-tb', 'pointerdown');
+  await p.waitForTimeout(600);
+  await p.dispatchEvent('#android-tabs-tb', 'pointerup');
+  const lm = await p.evaluate(() => [...document.querySelectorAll('#android-tabs-menu button')].map(b => b.textContent));
+  check(`tab grid ${tag}: long press on tabs shows Close This Tab, New Private Tab, New Tab`, JSON.stringify(lm) === '["Close This Tab","New Private Tab","New Tab"]' && G.sent.includes('SHEET:1'), JSON.stringify({ lm, sent: G.sent }));
+  await p.click('#android-tabs-menu button:last-child');
+  await p.waitForTimeout(200);
+  check(`tab grid ${tag}: New Tab from the menu sends NEW_TAB and releases the window`, G.sent.includes('NEW_TAB') && G.sent.includes('SHEET:0') && !(await p.$('#android-tabs-menu')), JSON.stringify(G.sent));
+  await p.close();
+  // Safari on iPad: a wide window keeps the strip and its count button; no toolbar tabs button.
+  const W = await toolbar(browser, 820, 600, dark, true, gridState());
+  const wide = await W.page.evaluate(() => ({ strip: getComputedStyle(document.getElementById('tab-bar')).display, count: document.getElementById('android-tabs-btn').textContent.trim(),
+    tb: getComputedStyle(document.getElementById('android-tabs-tb')).display }));
+  check(`tab grid ${tag}: wide window keeps the tab strip with the count, no toolbar tabs button`, wide.strip !== 'none' && wide.count === '6' && wide.tb === 'none', JSON.stringify(wide));
+  await W.page.evaluate(() => document.getElementById('btn-tabsearch').click());
+  await W.page.waitForTimeout(350);
+  check(`tab grid ${tag}: wide window: the Shunno emblem opens the grid`, W.sent.includes('TAB_GRID:1'), JSON.stringify(W.sent));
+  await W.page.close();
+  check(`tab grid ${tag}: no script errors`, G.errors.length === 0 && W.errors.length === 0, G.errors.concat(W.errors).join(' | '));
+  return;
   check(`tab grid ${tag}: no script errors`, G.errors.length === 0, G.errors.join(' | '));
   await p.close();
 }
@@ -299,35 +323,39 @@ async function tabGridChecks(browser, dark) {
   check('download list shows the host task', segText);
   await page.screenshot({ path: path.join(out, 'phone-light-downloads.png') });
 
-  // Downloads on a phone: the main view is the link field, filters and list; the sliders button opens
-  // Download Settings (grouped lists) in their place, and every Windows control is still there.
+  // Downloads on a phone: the sliders button opens the settings inline under the link field (as in
+  // 1.1.2) as one compact Cupertino block; the filters and the list stay visible below.
   const dlMain = await page.evaluate(() => {
     const shown = e => !!e && e.offsetParent !== null;
     return { link: shown(document.getElementById('dl-url-input')), filters: shown(document.getElementById('dl-status-bar')),
-      settings: shown(document.getElementById('dl-settings')), list: shown(document.getElementById('downloads-list')) };
+      settings: shown(document.getElementById('dl-settings')), list: shown(document.getElementById('downloads-list')),
+      labels: [...document.querySelectorAll('#dl-status-bar button')].map(b => b.firstChild.textContent.trim()),
+      cut: [...document.querySelectorAll('#dl-status-bar button')].filter(b => b.firstChild.textContent.trim() && b.scrollWidth > b.clientWidth + 1).length };
   });
   check('downloads main view: link field, filters and list; settings closed', dlMain.link && dlMain.filters && dlMain.list && !dlMain.settings, JSON.stringify(dlMain));
+  check('status filter: All, Active, Done, Paused, Failed, none cut off', JSON.stringify(dlMain.labels) === '["All","Active","Done","Paused","Failed"]' && dlMain.cut === 0, JSON.stringify(dlMain));
   await page.click('#btn-dl-settings');
   await page.waitForTimeout(250);
   const dlSet = await page.evaluate(() => {
     const shown = e => !!e && e.offsetParent !== null;
     const ids = ['dl-threads-select', 'dl-delay-select', 'max-conc-select', 'speed-limit-select', 'on-complete-select', 'custom-dl-dir-input'];
-    const secs = [...document.querySelectorAll('#dl-settings .dls-sec, #dl-settings .dls-adv > summary')].map(e => e.textContent.trim());
+    const box = document.getElementById('dl-settings').getBoundingClientRect();
     const s = document.getElementById('floating-sheet').getBoundingClientRect();
-    const rows = [...document.querySelectorAll('#dl-settings .dls-row')].filter(shown);
-    return { secs, missing: ids.filter(id => !shown(document.getElementById(id))),
-      head: shown(document.querySelector('#panel-downloads .dl-head-set')) && shown(document.querySelector('#panel-downloads .dl-done')),
-      mainHidden: !shown(document.getElementById('dl-url-input')) && !shown(document.getElementById('downloads-list')) && !shown(document.getElementById('dl-status-bar')),
-      btn: document.getElementById('btn-dl-settings').className,
-      advClosed: !document.querySelector('#dl-settings .dls-adv').open,
-      overflow: rows.filter(r => r.scrollWidth > r.clientWidth + 1).length, inSheet: rows.every(r => { const b = r.getBoundingClientRect(); return b.left >= s.left && b.right <= s.right; }),
-      tall: rows.every(r => r.getBoundingClientRect().height >= 38) };
+    const caps = [...document.querySelectorAll('#dl-settings .dlc-cap')].map(e => e.textContent.trim());
+    const ctl = [...document.querySelectorAll('#dl-settings .dlc-cell select, #dl-settings .dlc-folder')];
+    return { caps, missing: ids.filter(id => !shown(document.getElementById(id))),
+      inline: shown(document.getElementById('dl-url-input')) && shown(document.getElementById('downloads-list')) && shown(document.getElementById('dl-status-bar')),
+      inCard: !!document.getElementById('dl-settings').closest('.card'),
+      height: Math.round(box.height), btn: document.getElementById('btn-dl-settings').className,
+      moreClosed: !document.querySelector('#dl-settings .dlc-more-box').classList.contains('show'),
+      inSheet: ctl.every(r => { const b = r.getBoundingClientRect(); return b.left >= s.left && b.right <= s.right; }),
+      tall: ctl.every(r => r.getBoundingClientRect().height >= 30) };
   });
-  check('Download Settings replaces the main view, with Done', dlSet.head && dlSet.mainHidden, JSON.stringify(dlSet));
-  check('Download Settings groups: New downloads, Queue, Save to, Advanced', JSON.stringify(dlSet.secs.map(x => x.toLowerCase())) === JSON.stringify(['new downloads', 'queue', 'save to', 'advanced']), JSON.stringify(dlSet.secs));
-  check('every download option is shown in Download Settings', dlSet.missing.length === 0, JSON.stringify(dlSet.missing));
+  check('settings open inline under the link field; filters and list stay', dlSet.inline && dlSet.inCard, JSON.stringify(dlSet));
+  check('settings captions: Connections, Start, At once, Speed, When done', JSON.stringify(dlSet.caps) === '["Connections","Start","At once","Speed","When done"]', JSON.stringify(dlSet.caps));
+  check('every download option is shown in the settings', dlSet.missing.length === 0, JSON.stringify(dlSet.missing));
   check('settings button stays a round icon, tinted when open', dlSet.btn === 'icon-btn on', dlSet.btn);
-  check('Download Settings rows fit the sheet, touch height, Advanced closed', dlSet.overflow === 0 && dlSet.inSheet && dlSet.tall && dlSet.advClosed, JSON.stringify(dlSet));
+  check('settings block is compact (under 200 px), fits the sheet, More closed', dlSet.height < 200 && dlSet.inSheet && dlSet.tall && dlSet.moreClosed, JSON.stringify(dlSet));
   await page.screenshot({ path: path.join(out, 'phone-light-download-settings.png') });
   sent.length = 0;
   await page.selectOption('#max-conc-select', '2');
@@ -336,31 +364,26 @@ async function tabGridChecks(browser, dark) {
   await page.fill('#custom-dl-dir-input', 'Music');
   await page.press('#custom-dl-dir-input', 'Enter');
   await page.click('#dl-settings [onclick*="SET_DOWNLOAD_DIR:"]');
-  await page.click('#dl-settings .dls-adv > summary');
+  await page.click('#dl-settings .dlc-more-btn');
   await page.waitForTimeout(150);
   await page.click('#dl-settings [onclick*="EXPORT_DL_CSV"]');
   await page.fill('#mux-video-input', 'https://a.example/v.mp4');
   await page.fill('#mux-audio-input', 'https://a.example/a.m4a');
   await page.click('#dl-settings [onclick*="startDashMux"]');
   const want = ['SET_MAX_CONCURRENT:2', 'SET_SPEED_LIMIT:2097152', 'SET_ON_COMPLETE:OPEN_FOLDER', 'SET_DOWNLOAD_DIR:Music', 'SET_DOWNLOAD_DIR:', 'EXPORT_DL_CSV', 'MUX_DASH:https://a.example/v.mp4|https://a.example/a.m4a'];
-  check('Download Settings controls send the same host messages', want.every(m => sent.includes(m)), JSON.stringify(sent));
-  await page.screenshot({ path: path.join(out, 'phone-light-download-settings-advanced.png') });
+  check('settings controls send the same host messages', want.every(m => sent.includes(m)), JSON.stringify(sent));
+  await page.screenshot({ path: path.join(out, 'phone-light-download-settings-more.png') });
   await page.selectOption('#dl-threads-select', '4');
   await page.selectOption('#dl-delay-select', '60');
-  await page.click('#panel-downloads .dl-done');
-  await page.waitForTimeout(250);
   sent.length = 0;
   await page.fill('#dl-url-input', 'https://a.example/f.zip');
   await page.click('#panel-downloads [onclick="startManualDownload()"]');
-  const back = await page.evaluate(() => ({ main: document.getElementById('dl-url-input').offsetParent !== null, open: document.getElementById('panel-downloads').classList.contains('dl-set-open') }));
-  check('Done returns to the main view; Download uses the chosen connections and start time', back.main && !back.open && sent.includes('ENQUEUE_SCHED:4|60|https://a.example/f.zip'), JSON.stringify({ back, sent }));
-  await page.click('#btn-dl-settings');
-  await page.waitForTimeout(150);
+  check('Download uses the chosen connections and start time', sent.includes('ENQUEUE_SCHED:4|60|https://a.example/f.zip'), JSON.stringify(sent));
   await page.evaluate(() => closeDrawer());
   await page.waitForTimeout(350);
   await page.evaluate(() => toggleDrawer('downloads'));
   await page.waitForTimeout(400);
-  check('Downloads reopens on its main view', await page.evaluate(() => !document.getElementById('panel-downloads').classList.contains('dl-set-open') && document.getElementById('dl-url-input').offsetParent !== null));
+  check('Downloads reopens with settings closed', await page.evaluate(() => document.getElementById('dl-settings').style.display === 'none' && document.getElementById('dl-url-input').offsetParent !== null));
   check('downloads redesign runs without script errors', errors.length === 0, errors.join(' | '));
   await page.evaluate(() => closeDrawer());
 
