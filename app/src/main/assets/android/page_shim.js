@@ -1,8 +1,8 @@
 // Gives the Windows page script (content_guard) the channel it expects at document start:
 // window.chrome.webview.postMessage. Messages carry the per launch token; the host also
 // accepts them only from the top frame (Vimeo's player frame is the one exception, for its config).
-// Android additions: tap to show the download pill (phones have no hover), Picture-in-Picture
-// through fullscreen (WebView has no web PiP API), a same origin request helper for YouTube,
+// Android additions: tap to show the download pill (phones have no hover), the pill's PiP button
+// hidden (no Picture-in-Picture on Android), a same origin request helper for YouTube,
 // and Vimeo player config capture. __SHUNNO_* placeholders are filled in by the host.
 (function () {
   'use strict';
@@ -23,16 +23,6 @@
   var TOKEN = '__SHUNNO_IPC_TOKEN__';
   function send(m) { try { post(TOKEN + '|' + m); } catch (e) {} }
   var top = window.top === window;
-  function bestVideo() {
-    var vs = Array.prototype.slice.call(document.querySelectorAll('video'));
-    vs.sort(function (a, b) {
-      var pa = a.paused ? 0 : 1, pb = b.paused ? 0 : 1;
-      if (pa !== pb) return pb - pa;
-      var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-      return rb.width * rb.height - ra.width * ra.height;
-    });
-    return vs[0] || null;
-  }
 
   // 1. The Windows download pill appears on mouse hover over media. A tap over a video or audio
   //    element becomes a mousemove at that point (only there, so site hover menus are untouched).
@@ -49,23 +39,24 @@
     }, { capture: true, passive: true });
   }
 
-  // 2. Picture-in-Picture. Defined before the Windows script, whose web PiP API call does nothing in
-  //    WebView. The tap on the pill's PiP button allows fullscreen; the host then shrinks the app.
+  // 2. No Picture-in-Picture on Android. The Windows pill's PiP button is hidden:
+  //    the pill is in a closed shadow root, so its root is caught when content_guard creates it, and
+  //    the wrapper puts the original attachShadow back at once.
   try {
-    Object.defineProperty(window, '__shunnoTogglePiP', {
-      value: function () {
-        var v = bestVideo();
-        if (!v) { send('PIP_REQ:none'); return; }
+    var realAttach = Element.prototype.attachShadow;
+    var wrapped = function attachShadow() {
+      var root = realAttach.apply(this, arguments);
+      if (this.id === 'shunno-float-host') {
+        if (Element.prototype.attachShadow === wrapped) Element.prototype.attachShadow = realAttach;
         try {
-          if (v.paused) { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); }
-          var fs = document.fullscreenElement ? null : (v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen);
-          if (fs) { var r = fs.call(v); if (r && r.catch) r.catch(function () {}); }
+          var st = document.createElement('style');
+          st.textContent = '.pip-btn{display:none!important}';
+          root.appendChild(st);
         } catch (e) {}
-        send('PIP_REQ:video');
-      },
-      writable: false,
-      configurable: false
-    });
+      }
+      return root;
+    };
+    Element.prototype.attachShadow = wrapped;
   } catch (e) {}
 
   // 3. Same origin request for the host's YouTube resolver (the page's own network stack and visitor).
@@ -167,73 +158,18 @@
   } catch (e) {}
 
   // 6. Background play on YouTube, as Brave does: the page must never learn it is hidden or unfocused.
-  //    Also while the tab is in Picture-in-Picture (whatever the Background Play setting): YouTube
-  //    pauses when the window loses focus, which it does in PiP, so play stopped right after Play.
-  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+  if ('__SHUNNO_BG__' === 'true' && /(^|\.)youtube\.com$/.test(location.hostname)) {
     try {
-      var bgAlways = '__SHUNNO_BG__' === 'true';
-      var pipNow = false;
-      var masked = function () { return bgAlways || pipNow; };
-      var proto = Document.prototype;
-      var realHidden = Object.getOwnPropertyDescriptor(proto, 'hidden');
-      var realState = Object.getOwnPropertyDescriptor(proto, 'visibilityState');
-      var realFocus = proto.hasFocus;
-      if (bgAlways) {
-        Object.defineProperty(document, 'webkitHidden', { get: function () { return false; }, configurable: true });
-        Object.defineProperty(document, 'webkitVisibilityState', { get: function () { return 'visible'; }, configurable: true });
-      }
-      // The standard properties are masked only in PiP (background play keeps Windows behaviour).
-      if (realHidden && realHidden.get) Object.defineProperty(document, 'hidden', { get: function () { return pipNow ? false : realHidden.get.call(document); }, configurable: true });
-      if (realState && realState.get) Object.defineProperty(document, 'visibilityState', { get: function () { return pipNow ? 'visible' : realState.get.call(document); }, configurable: true });
-      document.hasFocus = function () { return masked() ? true : realFocus.call(document); };
+      Object.defineProperty(document, 'webkitHidden', { get: function () { return false; }, configurable: true });
+      Object.defineProperty(document, 'webkitVisibilityState', { get: function () { return 'visible'; }, configurable: true });
+      document.hasFocus = function () { return true; };
       ['webkitvisibilitychange', 'pagehide', 'freeze'].forEach(function (ev) {
-        var stop = function (e) { if (masked()) e.stopImmediatePropagation(); };
-        window.addEventListener(ev, stop, true);
-        document.addEventListener(ev, stop, true);
+        window.addEventListener(ev, function (e) { e.stopImmediatePropagation(); }, true);
+        document.addEventListener(ev, function (e) { e.stopImmediatePropagation(); }, true);
       });
-      var stopPip = function (e) { if (pipNow) e.stopImmediatePropagation(); };
-      window.addEventListener('visibilitychange', stopPip, true);
-      document.addEventListener('visibilitychange', stopPip, true);
-      window.addEventListener('blur', function (e) { if (masked() && e.target === window) e.stopImmediatePropagation(); }, true);
-      Object.defineProperty(window, '__shunnoSetPip', {
-        value: function (on) { pipNow = !!on; },
-        writable: false, configurable: false, enumerable: false
-      });
+      window.addEventListener('blur', function (e) { if (e.target === window) e.stopImmediatePropagation(); }, true);
     } catch (e) {}
   }
-
-  // 6b. Picture-in-Picture hold (every site). In PiP the page cannot be touched, so a pause() the page
-  //     calls by itself is the site reacting to the small window (YouTube paused again right after Play,
-  //     which re-playing on each pause could not win). While the host holds playback, the page's own
-  //     pause() calls are refused; Shunno's controls (PiP button, notification, lock screen) pause
-  //     through __shunnoHostPause. Pauses by the engine itself (a call, another app taking audio focus,
-  //     the end of the media) do not go through pause() here and still happen.
-  try {
-    var realPause = HTMLMediaElement.prototype.pause;
-    var pipHold = false, hostPausing = 0, refused = 0;
-    HTMLMediaElement.prototype.pause = function () {
-      if (pipHold && !hostPausing && !this.paused && !this.ended) {
-        refused++;
-        if (top && (refused === 1 || refused % 20 === 0)) send('PIP_HOLD:' + refused);
-        return;
-      }
-      return realPause.apply(this, arguments);
-    };
-    Object.defineProperty(window, '__shunnoPipHold', {
-      value: function (on) { pipHold = !!on; if (!pipHold) refused = 0; return pipHold; },
-      writable: false, configurable: false, enumerable: false
-    });
-    Object.defineProperty(window, '__shunnoHostPause', {
-      value: function (el) {
-        hostPausing++;
-        try {
-          var list = el ? [el] : document.querySelectorAll('video,audio');
-          Array.prototype.forEach.call(list, function (m) { try { realPause.call(m); } catch (e) {} });
-        } finally { hostPausing--; }
-      },
-      writable: false, configurable: false, enumerable: false
-    });
-  } catch (e) {}
 
   // 7. YouTube: no AV1. Android's muxer cannot write AV1 (before Android 14), so a download of what
   //    the player streams must be VP9 or H.264. YouTube then picks VP9 + Opus (saved as WebM).
