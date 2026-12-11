@@ -15,7 +15,10 @@ only updates an app with the key it was first signed with.
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`; update `CHANGELOG.md`.
 2. `./gradlew lintDebug testDebugUnitTest assembleRelease` and the UI tests.
 3. `scripts/verify-apk.sh app/build/outputs/apk/release/app-release.apk`.
-4. Push the tag `vX.Y.Z`. `.github/workflows/release.yml` builds, signs and publishes the release
+4. Push the tag `vX.Y.Z`, or, without git, open the **Actions** tab on GitHub, choose **Release**,
+   press **Run workflow** and pick the branch `main`: that tags the newest commit on main with
+   `v` + `versionName` and publishes it (it stops with an error if the signing secrets are missing,
+   or if that tag already exists on another commit). `.github/workflows/release.yml` builds, signs and publishes the release
    with `ShunnoBrowser.apk` (stable name: the README link
    `releases/latest/download/ShunnoBrowser.apk` always serves it), a versioned copy and the
    SHA-256. It needs the repository secrets `SHUNNO_KEYSTORE_BASE64` (`base64 -w0 your.jks`),
