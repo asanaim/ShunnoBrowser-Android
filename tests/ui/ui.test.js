@@ -316,6 +316,9 @@ async function tabGridChecks(browser, dark) {
   await page.evaluate(() => [...document.querySelectorAll('#amenu .am-page.on .am-row')].find(r => r.textContent.includes('Content Blocker')).click());
   await page.waitForTimeout(300);
   const ret = await page.evaluate(() => { const b = document.querySelector('#panel-blocker > .am-ret'); return { drawer: activeDrawer, shown: !!b && b.offsetParent !== null }; });
+  const cbg = await page.evaluate(() => { const r = [...document.querySelectorAll('#cb-lists .cb-row')];
+    return { n: r.length, rows: new Set(r.map(x => Math.round(x.getBoundingClientRect().top))).size, cols: new Set(r.map(x => Math.round(x.getBoundingClientRect().left))).size }; });
+  check('Content Blocker: filter lists two per row (half as many rows), no group headings', cbg.n === 0 || (cbg.cols === 2 && cbg.rows === Math.ceil(cbg.n / 2)), JSON.stringify(cbg));
   await page.evaluate(() => document.querySelector('#panel-blocker > .am-ret').click());
   await page.waitForTimeout(300);
   const back = await page.evaluate(() => ({ drawer: activeDrawer, page: document.querySelector('#amenu .am-page.on').dataset.page }));
@@ -333,6 +336,21 @@ async function tabGridChecks(browser, dark) {
   await page.waitForTimeout(250);
   const oneLine = await page.evaluate(() => [...document.querySelectorAll('#amenu .am-page.on .toggle-tile > span')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
   check('Settings: every switch name fits on one line', oneLine.length === 0, JSON.stringify(oneLine));
+  // Settings takes about half the screen and scrolls; search engines two per row; long notes one line.
+  const half = await page.evaluate(() => { const sh = document.getElementById('floating-sheet'), sc = sh.querySelector('.sheet-scroll');
+    return { h: Math.round(sh.getBoundingClientRect().height), vh: innerHeight, scrolls: sc.scrollHeight > sc.clientHeight + 20 }; });
+  check('Settings sheet is about half the screen and scrolls', half.h <= Math.max(360, Math.round(half.vh * 0.5)) + 2 && half.scrolls, JSON.stringify(half));
+  const se = await page.evaluate(() => { const r = [...document.querySelectorAll('#amenu #search-engines-list .se-row')];
+    return { n: r.length, cols: new Set(r.map(x => Math.round(x.getBoundingClientRect().left))).size, urlHidden: r.every(x => { const m = x.querySelector('.se-txt .meta'); return !m || m.offsetParent === null; }) }; });
+  check('Search engines: two per row, addresses hidden until tapped', se.n >= 2 && se.cols === 2 && se.urlHidden, JSON.stringify(se));
+  await page.evaluate(() => document.querySelector('#amenu #search-engines-list .se-row .se-txt').click());
+  await page.waitForTimeout(80);
+  await page.evaluate(() => window.renderChromeState(lastState));
+  const seOpen = await page.evaluate(() => { const r = document.querySelector('#amenu #search-engines-list .se-row'); const m = r.querySelector('.se-txt .meta'); const x = r.querySelector('.pill-red'); return { open: r.classList.contains('open'), url: !!m && m.offsetParent !== null, del: !x || x.offsetParent !== null }; });
+  check('Search engines: tapping a name shows its address and delete, and they stay shown after the list updates', seOpen.open && seOpen.url && seOpen.del, JSON.stringify(seOpen));
+  await page.evaluate(() => document.querySelector('#amenu #search-engines-list .se-row .se-txt').click());
+  const note = await page.evaluate(() => { const n = document.getElementById('android-us-help'); const one = n.getBoundingClientRect().height < 24; n.click(); const two = n.getBoundingClientRect().height > 30; n.click(); return { one, two, diag: document.querySelector('#android-diag .meta').classList.contains('am-clamp') }; });
+  check('User Scripts and Diagnostics notes: one line, a tap shows the whole text', note.one && note.two && note.diag, JSON.stringify(note));
   sent.length = 0;
   await page.evaluate(() => { const t = [...document.querySelectorAll('#amenu .am-page.on .toggle-tile')].find(x => x.offsetParent && x.querySelector('.switch')); t.querySelector('span').click(); });
   check('Settings: tapping a switch tile\'s name flips its switch', sent.some(m => m.startsWith('TOGGLE_GLOBAL:')), JSON.stringify(sent));

@@ -149,6 +149,34 @@
     '#amenu .toggle-tile.am-gone{display:none!important}',
     '#amenu .toggle-tile:has([onclick*="auto_pip"]){display:none!important}',
     '#amenu .menu-sec{margin:8px 6px 4px!important}',
+    // Search engines: two per row, name and buttons; tapping the name shows its address (full row).
+    '#amenu #search-engines-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}',
+    '#amenu #search-engines-list .se-row{display:flex;align-items:center;gap:4px;min-height:38px;margin:0!important;padding:3px 4px 3px 10px!important;border:0!important;border-radius:10px;background:rgba(120,120,128,.09)}',
+    '#amenu #search-engines-list .se-row::before,#amenu #search-engines-list .se-row::after{display:none!important}',
+    '#amenu .se-row .se-txt{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}',
+    '#amenu .se-row .se-txt > span:first-child{font-size:12.5px!important}',
+    '#amenu .se-row .se-txt .meta{display:none}',
+    '#amenu .se-row.open{grid-column:1/-1}',
+    '#amenu .card + .card{margin-top:10px!important}',
+    '#amenu .se-row.open .se-txt .meta{display:inline}',
+    '#amenu .se-row .pill-btn{height:24px;padding:0 8px!important;font-size:11.5px!important;line-height:24px}',
+    '#amenu .se-row .pill-red{width:24px;padding:0!important}',
+    // Delete (✕) shows with the address once the engine is tapped open: rarely needed, and it leaves
+    // room for the name in half a row.
+    '#amenu .se-row:not(.open) .pill-red{display:none}',
+    // Long notes: one line; a tap shows the whole text (and a second tap folds it again).
+    '.am-clamp{white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;cursor:pointer;line-height:1.4!important}',
+    '.am-clamp.open{white-space:normal!important}',
+    '.am-clamp a{pointer-events:none}',
+    '.am-clamp.open a{pointer-events:auto}',
+    // Content Blocker: eleven lists as switch tiles, two per row (six rows), group names left out.
+    '#cb-lists{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;padding:2px 0 4px!important;background:transparent!important}',
+    '#cb-lists .cb-site{display:none!important}',
+    '#cb-lists .cb-row{min-height:36px!important;padding:2px 6px 2px 9px!important;border-radius:10px;background:rgba(120,120,128,.09)}',
+    '#cb-lists .cb-row .lbl .meta{font-size:10.5px}',
+    '#panel-blocker .am-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;background:transparent!important;padding:0!important}',
+    '#panel-blocker .am-two .cb-row{min-height:36px;padding:2px 6px 2px 9px;border-radius:10px;background:rgba(120,120,128,.09)}',
+    '#panel-blocker .cb-h{margin:8px 2px 4px!important}',
     // Apple style motion: the sheet springs open from its button (slight overshoot) and shrinks back
     // into it when it closes; presses scale down a little; switches slide with the same curve.
     '#floating-sheet{animation:amPop .42s cubic-bezier(.2,.95,.3,1.08) both!important}',
@@ -368,14 +396,51 @@
       sp.appendChild(document.createTextNode(t));
     });
   }
+  // Short names for the filter lists (the full name stays in the tooltip and the switch's label).
+  var LIST_SHORT = [[/^Peter Lowe.*$/, 'Peter Lowe\u2019s List'], [/^uBlock filters: Badware risks$/, 'uBlock Badware'], [/^uBlock filters: Privacy$/, 'uBlock Privacy'],
+    [/^uBlock filters: Unbreak$/, 'uBlock Unbreak'], [/^uBlock filters$/, 'uBlock Filters'], [/^EasyList Cookie List$/, 'EasyList Cookies'], [/^Fanboy.s Social Blocking List$/, 'Fanboy\u2019s Social'],
+    [/^Fanboy.s Annoyance List$/, 'Fanboy\u2019s Annoyance'], [/^IndianList.*$/, 'IndianList']];
+  function blockerTidy() {
+    [].slice.call(document.querySelectorAll('#cb-lists .cb-row .lbl')).forEach(function (l) {
+      var n = l.firstChild;
+      if (!n || n.nodeType !== 3) return;
+      var t = n.nodeValue.trim();
+      for (var i = 0; i < LIST_SHORT.length; i++) if (LIST_SHORT[i][0].test(t)) { n.nodeValue = t.replace(LIST_SHORT[i][0], LIST_SHORT[i][1]) + ' '; break; }
+    });
+    var auto = document.getElementById('cb-auto');
+    var grp = auto && auto.closest('.dl-group');
+    if (grp && !grp.classList.contains('am-two')) {
+      grp.classList.add('am-two');
+      var a = auto.closest('.cb-row').querySelector('.lbl'); if (a) a.textContent = 'Auto Update';
+      var iv = document.querySelector('#cb-interval-row .lbl'); if (iv) iv.textContent = 'Every';
+    }
+  }
+  // Search engines shown with their address (tapped open); kept across re-renders.
+  var openEngines = {};
+  function enginesOpen() {
+    [].slice.call(document.querySelectorAll('#amenu #search-engines-list .se-row')).forEach(function (r) {
+      var t = r.querySelector('.se-txt');
+      r.classList.toggle('open', !!(t && openEngines[t.textContent.trim().split(/\s+/)[0]]));
+    });
+  }
+  // Notes that fold to one line.
+  function clampNotes() {
+    var notes = [document.getElementById('android-us-help'), document.querySelector('#android-diag .meta'),
+      document.querySelector('#panel-blocker > .meta:last-child'), document.querySelector('#panel-permissions > .meta:last-child'),
+      document.querySelector('#panel-passwords > .meta:last-child')];
+    notes.forEach(function (n) { if (n && !n.classList.contains('am-clamp')) { n.classList.add('am-clamp'); n.title = 'Tap to read all'; } });
+  }
   function cols(g) { return getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length; }
   /** In each two column grid of the submenus, a lone last visible tile spans the row. */
   function cut(g) {
-    return [].slice.call(g.querySelectorAll('.toggle-tile > span, .am-l, .cb-row .lbl')).some(function (e) { return e.offsetParent !== null && e.scrollWidth > e.clientWidth + 1; });
+    return [].slice.call(g.querySelectorAll('.toggle-tile > span, .am-l, .cb-row .lbl, .se-row:not(.open) .se-txt')).some(function (e) { return e.offsetParent !== null && e.scrollWidth > e.clientWidth + 1; });
   }
   function spanLast() {
     shorten();
-    var grids = [].slice.call(root.querySelectorAll('.grid-toggles, .am-page[data-page="tab"] .am-grp, .am-page[data-page="privacy"] .am-grp'));
+    blockerTidy();
+    clampNotes();
+    enginesOpen();
+    var grids = [].slice.call(root.querySelectorAll('.grid-toggles, .am-page[data-page="tab"] .am-grp, .am-page[data-page="privacy"] .am-grp, #search-engines-list'));
     var cb = document.getElementById('cb-lists');
     if (cb) grids.push(cb);
     grids.forEach(function (g) {
@@ -387,15 +452,19 @@
         var run = [];
         var flush = function () { if (run.length % 2 === 1) run[run.length - 1].classList.add('am-span'); run = []; };
         [].slice.call(g.children).forEach(function (k) {
-          if (k.classList.contains('cb-site')) flush();
-          else if (getComputedStyle(k).display !== 'none') run.push(k);
+          var shown = getComputedStyle(k).display !== 'none';
+          if (k.classList.contains('cb-site')) { if (shown) flush(); return; }
+          if (shown) run.push(k);
           // A tile with a value (Playback Speed 1.0×) that does not fit half a row takes a full row.
-          if (!k.classList.contains('cb-site') && cut(k) && run[run.length - 1] === k) { run.pop(); flush(); k.classList.add('am-span'); }
+          // (Not the filter lists: they stay two per row, names shortened.)
+          // An opened search engine (its address shown) also takes a full row.
+          if (g !== cb && shown && (k.classList.contains('open') || cut(k)) && run[run.length - 1] === k) { run.pop(); flush(); k.classList.add('am-span'); }
         });
         flush();
       }
-      // Still a name that does not fit (a wider font): one column for this grid.
-      if (cut(g)) {
+      // Still a name that does not fit (a wider font): one column for this grid (the filter lists keep
+      // two columns and shorten with an ellipsis instead).
+      if (g !== cb && cut(g)) {
         g.classList.add('am-one');
         [].slice.call(g.children).forEach(function (k) { k.classList.remove('am-span'); });
       }
@@ -454,12 +523,35 @@
   // target, not only the small switch.
   document.addEventListener('click', function (e) {
     var t = e.target;
+    var note = t && t.closest && t.closest('.am-clamp');
+    if (note && !(note.classList.contains('open') && t.closest('a'))) { note.classList.toggle('open'); return; }
+    var se = t && t.closest && t.closest('#amenu .se-txt');
+    if (se) {
+      var key = se.textContent.trim().split(/\s+/)[0];
+      if (openEngines[key]) delete openEngines[key]; else openEngines[key] = true;
+      se.parentNode.classList.toggle('open', !!openEngines[key]);
+      spanLast();
+      return;
+    }
     if (!t || !t.closest || t.closest('.switch, select, button, input, a')) return;
     var tile = t.closest('#amenu .toggle-tile, #cb-lists .cb-row');
     if (!tile) return;
     var sw = tile.querySelector('.switch');
     if (sw) sw.click();
   });
+
+  function capHeight() {
+    var sheet = document.getElementById('floating-sheet');
+    if (!sheet || typeof activeDrawer === 'undefined' || !activeDrawer) return;
+    var panel = activeDrawer;
+    if (panel === 'tabmenu' || panel === 'groupmenu' || (panel === 'controls' && (curPage === 'main' || curPage === 'tab'))) {
+      sheet.style.removeProperty('--am-cap');
+      return;
+    }
+    var cap = Math.max(360, Math.round(window.innerHeight * 0.5));
+    var cur = parseInt(sheet.style.maxHeight, 10) || Infinity;
+    if (cap < cur) sheet.style.maxHeight = cap + 'px';
+  }
 
   /** Panels opened from the menu get "‹ Menu", which reopens the menu on the page they came from. */
   function returnTo(name, page) {
@@ -504,6 +596,19 @@
       g.__amenu = true;
       window.toggleDrawer = g;
       try { toggleDrawer = g; } catch (e) {}
+    }
+    // Long sheets (Settings, Privacy and Security, Content Blocker, Downloads, ...) take about half
+    // the screen and scroll inside; the main menu and Tabs and Windows are short and keep their size.
+    var ps = window.positionSheet;
+    if (typeof ps === 'function' && !ps.__amenu) {
+      var q = function () {
+        var r = ps.apply(this, arguments);
+        try { capHeight(); } catch (e) {}
+        return r;
+      };
+      q.__amenu = true;
+      window.positionSheet = q;
+      try { positionSheet = q; } catch (e) {}
     }
     var f = window.renderChromeState;
     if (typeof f === 'function' && !f.__amenu) {

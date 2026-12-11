@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.12 (2026-12-12)
+
+### Changed
+- Settings and the other long sheets (Privacy and Security, Content Blocker, Downloads, Bookmarks
+  and History, Site Permissions, Passwords) take about half the screen and scroll inside. The main
+  menu and Tabs and Windows keep their full size.
+- Search engines two per row: name and Use or Active. A tap on the name shows the address and the
+  delete button, on a full row; it stays open while the list updates.
+- Long notes on one line, a tap shows the whole text: User Scripts, Diagnostics, and the notes at
+  the end of Content Blocker, Site Permissions and Passwords.
+- Content Blocker: the eleven filter lists as switch tiles, two per row (six rows), with short
+  names (full names stay in the tooltip and the switch's label); the group headings are left out.
+  Auto Update and its interval share one row.
+- More space between the Settings sections.
+
 ## 1.1.11 (2026-12-12)
 
 ### Changed
