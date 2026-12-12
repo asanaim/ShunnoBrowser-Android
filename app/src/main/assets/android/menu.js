@@ -149,6 +149,23 @@
     '#amenu .toggle-tile.am-gone{display:none!important}',
     '#amenu .toggle-tile:has([onclick*="auto_pip"]){display:none!important}',
     '#amenu .menu-sec{margin:8px 6px 4px!important}',
+    // One type scale for every sheet (it had drifted: 10.5 to 13 px headings, 11.5 to 13 px labels):
+    //   title 15/600 · section 13/600 · caption 11/600 caps · label 13 · button 12.5/600 · note 12.
+    '#floating-sheet .sheet-head h3,.am-head h3{font-size:15px!important;font-weight:600!important}',
+    '#floating-sheet .card-title,#floating-sheet .cb-h,#floating-sheet .cb-h > span:first-child{font-size:13px!important;font-weight:600!important}',
+    '#floating-sheet .menu-sec,.am-cap{font-size:11px!important;font-weight:600!important;letter-spacing:.03em;text-transform:uppercase;color:var(--muted)}',
+    '#amenu .grid-toggles .toggle-tile,#amenu .grid-toggles .toggle-tile > span,#cb-lists .cb-row .lbl,#panel-blocker .am-two .lbl,#floating-sheet .lbl{font-size:13px!important;font-weight:400!important}',
+    '#amenu .se-row .se-txt > span:first-child{font-size:13px!important;font-weight:500!important}',
+    '#floating-sheet .pill-btn{font-size:12.5px!important;font-weight:600}',
+    '#floating-sheet .text-btn,#floating-sheet .lib-foot > button:not(.switch){font-size:13px!important;font-weight:500}',
+    '#floating-sheet .segmented button,#floating-sheet .seg button{font-size:12.5px!important;font-weight:500}',
+    '#floating-sheet .segmented button.on,#floating-sheet .seg button.on{font-weight:600}',
+    '#floating-sheet .meta,#floating-sheet .lib-empty,#floating-sheet .dl-sub{font-size:12px!important}',
+    '#floating-sheet .cb-h .meta{font-size:12px!important}',
+    '#floating-sheet select,#floating-sheet .select-box{font-size:13px!important;font-weight:400}',
+    '#cmd-palette .palette-item{font-size:13px!important}',
+    '#engine-menu .engine-opt,#engine-menu .engine-opt span{font-size:13px!important;font-weight:500!important}',
+    '#floating-sheet .text-box,#floating-sheet input[type=text],#floating-sheet input:not([type]),#floating-sheet input[type=search]{font-size:13px!important}',
     // Search engines: two per row, name and buttons; tapping the name shows its address (full row).
     '#amenu #search-engines-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}',
     '#amenu #search-engines-list .se-row{display:flex;align-items:center;gap:4px;min-height:38px;margin:0!important;padding:3px 4px 3px 10px!important;border:0!important;border-radius:10px;background:rgba(120,120,128,.09)}',
@@ -159,7 +176,7 @@
     '#amenu .se-row.open{grid-column:1/-1}',
     '#amenu .card + .card{margin-top:10px!important}',
     '#amenu .se-row.open .se-txt .meta{display:inline}',
-    '#amenu .se-row .pill-btn{height:24px;padding:0 8px!important;font-size:11.5px!important;line-height:24px}',
+    '#amenu .se-row .pill-btn{height:24px;padding:0 9px!important;font-size:12.5px!important;line-height:24px}',
     '#amenu .se-row .pill-red{width:24px;padding:0!important}',
     // Delete (✕) shows with the address once the engine is tapped open: rarely needed, and it leaves
     // room for the name in half a row.
@@ -423,6 +440,16 @@
       r.classList.toggle('open', !!(t && openEngines[t.textContent.trim().split(/\s+/)[0]]));
     });
   }
+  // No emoji before headings and button words in the sheets: the tiles have none, so neither do these.
+  function plainWords() {
+    [].slice.call(document.querySelectorAll('#floating-sheet .card-title, #floating-sheet .pill-btn, #floating-sheet .cb-h > span:first-child, #floating-sheet .text-btn')).forEach(function (el) {
+      var n = el.firstChild;
+      while (n && n.nodeType === 3 && !n.nodeValue.trim()) n = n.nextSibling;
+      if (!n || n.nodeType !== 3) return;
+      var m = /^\s*([^A-Za-z0-9\s]{1,4})\uFE0F?\s+(?=[A-Za-z0-9])/.exec(n.nodeValue);
+      if (m) n.nodeValue = n.nodeValue.slice(m[0].length);
+    });
+  }
   // Notes that fold to one line.
   function clampNotes() {
     var notes = [document.getElementById('android-us-help'), document.querySelector('#android-diag .meta'),
@@ -439,6 +466,7 @@
     shorten();
     blockerTidy();
     clampNotes();
+    plainWords();
     enginesOpen();
     var grids = [].slice.call(root.querySelectorAll('.grid-toggles, .am-page[data-page="tab"] .am-grp, .am-page[data-page="privacy"] .am-grp, #search-engines-list'));
     var cb = document.getElementById('cb-lists');
@@ -620,6 +648,25 @@
   }
 
   Object.defineProperty(window, '__androidMenu', { value: function (p) { if (build()) go(p || 'main'); }, writable: false, configurable: false });
+  // The Back gesture steps back one level (a choice pop-up, then a menu page, then a panel opened from
+  // the menu) before it closes the menu. Returns true when it took a step.
+  Object.defineProperty(window, '__androidBackStep', {
+    value: function () {
+      if (window.__androidPicker && window.__androidPicker.close()) return true;
+      var d = typeof activeDrawer === 'undefined' ? null : activeDrawer;
+      if (!d || !root) return false;
+      if (d === 'controls') {
+        if (curPage === 'main') return false;
+        go('main', true);
+        return true;
+      }
+      var panel = document.getElementById('panel-' + d);
+      var ret = panel && panel.classList.contains('am-from') && panel.querySelector(':scope > .am-ret');
+      if (ret) { ret.click(); return true; }
+      return false;
+    },
+    writable: false, configurable: false
+  });
   // After adapter.js has arranged the Controls cards (it does so on DOMContentLoaded).
   var start = function () { setTimeout(hook, 0); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });

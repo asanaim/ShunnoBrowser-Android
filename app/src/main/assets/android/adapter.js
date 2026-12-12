@@ -133,6 +133,23 @@
     [/Press ★ in the address field or Ctrl\+D to add the page you are on\./g, 'Tap Bookmark in the menu to add the page you are on.'],
     [/Turn the blocker off for one site with Ad Blocker in Site Controls\./g, 'Turn the blocker off for one site with Ad Blocker in Privacy and Security.'],
     [/Little Shunno asks in its own bar\./g, 'Window Beside asks in its own bar.'],
+    // Command Palette: the same names as the menu, without Windows terms.
+    [/^Toggle Split-View \(50\/50 Dual Pane\)$/, 'Split View'],
+    [/^Save Page as PDF \(PrintToPdf\)$/, 'Save as PDF'],
+    [/^Capture Page Screenshot \(PNG\)$/, 'Page Screenshot'],
+    [/^Duplicate Current Tab$/, 'Duplicate Tab'],
+    [/^Move Current Tab to New Window$/, 'Move Tab to New Window'],
+    [/^Add Current Tab to New Group$/, 'Add Tab to New Group'],
+    [/^Site Permissions \(camera, microphone, location\)$/, 'Site Permissions'],
+    [/^Content Blocker \(filter lists, My Filters\)$/, 'Content Blocker'],
+    [/^Export Download History to CSV \(with SHA-256\)$/, 'Export Download List (CSV)'],
+    [/^Sleep Inactive Background Tabs \(Save RAM\)$/, 'Sleep Other Tabs'],
+    [/^Toggle Dark Mode$/, 'Darken Sites'],
+    [/^Toggle Reader Mode$/, 'Reader'],
+    [/^Clear Current Site Cookies & Storage$/, 'Clear Site Data'],
+    [/^Open Downloads Manager(?: \(Ctrl\+J\))?$/, 'Downloads'],
+    [/^Little Shunno Window(?: \(Ctrl\+Alt\+N\))?$/, 'Window Beside'],
+    [/^Toggle Fullscreen(?: \(F11\))?$/, 'Full Screen'],
     // Keyboard hints such as " (Ctrl+N)" in visible text (Command Palette): a phone has no keys;
     // the hardware keyboard list in Settings shows them when a keyboard is attached.
     [/ \((?:Ctrl|Alt|Shift)\+[^)]*\)/g, ''],
@@ -143,6 +160,8 @@
   function fixAttrs(root) {
     var dl = root.querySelector && root.querySelector('#custom-dl-dir-input');
     if (dl) dl.placeholder = 'folder (optional)';
+    var pi = document.getElementById('palette-input');
+    if (pi) pi.placeholder = 'Search tabs, bookmarks, history and actions';
     var lit = root.querySelector && root.querySelector('[onclick*="LITTLE_OPEN"][title*="Ctrl+Alt+N"]');
     if (lit) lit.title = 'A second Shunno window beside this one (split screen)';
   }
@@ -151,6 +170,8 @@
     var w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
     for (var n = w.nextNode(); n; n = w.nextNode()) {
       for (var i = 0; i < TEXT.length; i++) if (TEXT[i][0].test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(TEXT[i][0], TEXT[i][1]);
+      // Android has no extensions: no "Extensions" entry in the Command Palette.
+      if (n.nodeValue === 'Extensions' && n.parentElement) { var it = n.parentElement.closest('.palette-item'); if (it) it.style.display = 'none'; }
     }
   }
   function add() {

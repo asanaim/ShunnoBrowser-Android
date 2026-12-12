@@ -401,6 +401,7 @@ open class MainActivity : Activity() {
         WebViewCompat.addDocumentStartJavaScript(c, assetText("android/tabgrid.js"), setOf(CHROME_ORIGIN))
         WebViewCompat.addDocumentStartJavaScript(c, assetText("android/toolbar.js"), setOf(CHROME_ORIGIN))
         WebViewCompat.addDocumentStartJavaScript(c, assetText("android/menu.js"), setOf(CHROME_ORIGIN))
+        WebViewCompat.addDocumentStartJavaScript(c, assetText("android/picker.js"), setOf(CHROME_ORIGIN))
         WebViewCompat.addWebMessageListener(c, "shunnoUi", setOf(CHROME_ORIGIN)) { _, message, origin, isMainFrame, _ ->
             if (isMainFrame && origin.toString() == CHROME_ORIGIN) message.data?.let(::onChromeMessage)
         }
@@ -2955,13 +2956,21 @@ open class MainActivity : Activity() {
     @Deprecated("Used below Android 13; newer versions use OnBackInvokedCallback")
     override fun onBackPressed() = handleBack()
 
+    private fun closeOverlays() {
+        evalChrome("if (window.closeDrawer) closeDrawer(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));")
+        drawerOpen = false; engineMenuOpen = false; paletteOpen = false; sheetOpen = false; layoutViews()
+    }
+
     private fun handleBack() {
         when {
             customView != null -> hideCustomView()
             peek != null -> closePeek()
-            drawerOpen || engineMenuOpen || paletteOpen || sheetOpen -> evalChrome(
-                "if (window.closeDrawer) closeDrawer(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));",
-            ).also { drawerOpen = false; engineMenuOpen = false; paletteOpen = false; sheetOpen = false; layoutViews() }
+            // First one step back inside the menu (a choice pop-up, a submenu, a panel opened from the
+            // menu); only from the menu's first page does Back close it.
+            drawerOpen && !engineMenuOpen && !paletteOpen && !sheetOpen -> chrome.evaluateJavascript(
+                "!!(window.__androidBackStep && window.__androidBackStep())",
+            ) { stepped -> if (stepped != "true") closeOverlays() }
+            drawerOpen || engineMenuOpen || paletteOpen || sheetOpen -> closeOverlays()
             tabGridOpen -> {
                 evalChrome("window.__androidTabGrid && window.__androidTabGrid(false);")
                 tabGridOpen = false

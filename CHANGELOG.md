@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.13 (2026-12-12)
+
+### Changed
+- Choices (Bar, Idle tabs, Every, the download settings, the bookmark folder) open Shunno's own
+  pop-up instead of Android's system list: the same text size as the menus, a check on the
+  current item, opening from the control. (Android drew its list with system sized text.)
+- The Back gesture or button steps back one level: from a choice pop-up, from a submenu (Tabs and
+  Windows, Privacy and Security, Settings) to the main menu, and from a panel opened from the menu
+  (Downloads, Bookmarks and History, Content Blocker, Site Permissions, Passwords) to the menu
+  page it came from. Only from the main menu does it close the menu.
+- One type scale in every sheet: titles 15/600, section headings 13/600, captions 11/600 in
+  capitals, labels 13, buttons 12.5/600, notes 12 (they ranged from 10.5 to 13 px). The search
+  engine list and the Command Palette use the same label size.
+- No emoji before section headings and button words (the tiles had none).
+- Command Palette: the same names as the menu (Split View, Save as PDF, Page Screenshot,
+  Duplicate Tab, Clear Site Data, Window Beside, Full Screen, ...) without Windows terms such as
+  PrintToPdf or F11; no Extensions entry (Android has none); the search field no longer says
+  "Esc to close".
+
 ## 1.1.12 (2026-12-12)
 
 ### Changed

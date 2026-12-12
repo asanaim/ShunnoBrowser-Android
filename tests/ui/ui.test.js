@@ -21,6 +21,7 @@ async function toolbar(browser, w, h, dark, touch = true, state = null) {
   await page.addInitScript({ path: path.join(assets, 'android/tabgrid.js') });
   await page.addInitScript({ path: path.join(assets, 'android/toolbar.js') });
   await page.addInitScript({ path: path.join(assets, 'android/menu.js') });
+  await page.addInitScript({ path: path.join(assets, 'android/picker.js') });
   await page.goto('file://' + path.join(assets, 'windows/chrome.html'));
   await page.addScriptTag({ path: path.join(__dirname, 'state.js') });
   await page.evaluate(s => { window.__gridState = s || {}; window.renderChromeState(Object.assign(makeState(), s || {})); }, state);
@@ -356,6 +357,30 @@ async function tabGridChecks(browser, dark) {
   check('Settings: tapping a switch tile\'s name flips its switch', sent.some(m => m.startsWith('TOGGLE_GLOBAL:')), JSON.stringify(sent));
   const sz = await page.evaluate(() => { const r = document.getElementById('floating-sheet').getBoundingClientRect(); return { w: Math.round(r.width), anim: getComputedStyle(document.getElementById('floating-sheet')).animationName }; });
   check('compact sheet (at most 372 px wide) with the spring open animation', sz.w <= 372 && sz.anim === 'amPop', JSON.stringify(sz));
+  // Choices (Bar, Idle tabs, ...) open Shunno's pop-up, not Android's system list, at the menu's text size.
+  sent.length = 0;
+  await page.evaluate(() => document.getElementById('android-bar-select').scrollIntoView({ block: 'center' }));
+  await page.click('#android-bar-select');
+  await page.waitForTimeout(250);
+  const pk = await page.evaluate(() => { const m = document.getElementById('apick'); if (!m) return null;
+    const b = [...m.querySelectorAll('button')]; return { items: b.map(x => x.textContent.trim()), size: getComputedStyle(b[0]).fontSize, on: b.findIndex(x => x.classList.contains('on')) }; });
+  check('a choice (Bar) opens Shunno\'s pop-up with its items at the menu\'s text size and a check on the current one', pk && JSON.stringify(pk.items) === '["Top","Bottom"]' && parseFloat(pk.size) >= 13 && pk.on === 0, JSON.stringify(pk));
+  check('Back closes the choice pop-up first', await page.evaluate(() => window.__androidBackStep() === true && !document.getElementById('apick-scrim') && activeDrawer === 'controls'));
+  await page.waitForTimeout(200);
+  await page.click('#android-bar-select');
+  await page.waitForTimeout(250);
+  await page.evaluate(() => [...document.querySelectorAll('#apick button')].find(b => b.textContent.trim() === 'Bottom').click());
+  await page.waitForTimeout(250);
+  check('picking Bottom in the pop-up sets the choice (ANDROID_BAR:bottom)', sent.includes('ANDROID_BAR:bottom'), JSON.stringify(sent));
+  await page.evaluate(() => { const s = document.getElementById('android-bar-select'); s.value = 'top'; });
+  // One type scale: every switch name in Settings at the same size as the Tabs and Windows tiles.
+  const sizes = await page.evaluate(() => [...new Set([...document.querySelectorAll('#amenu .am-page.on .toggle-tile > span, #amenu .am-page[data-page="tab"] .am-l')].map(e => getComputedStyle(e).fontSize))]);
+  check('switch names and action tiles share one text size', sizes.length === 1, JSON.stringify(sizes));
+  // The Back gesture steps out of a submenu to the main menu, then closes it.
+  const bk = await page.evaluate(() => { const a = window.__androidBackStep(); const p = document.querySelector('#amenu .am-page.on').dataset.page; const b = window.__androidBackStep(); return { a, p, b }; });
+  check('Back from a submenu returns to the main menu; from the main menu it lets the menu close', bk.a === true && bk.p === 'main' && bk.b === false, JSON.stringify(bk));
+  await page.evaluate(() => window.__androidMenu('settings'));
+  await page.waitForTimeout(250);
   const menu = await page.evaluate(() => {
     const pg = document.querySelector('#amenu .am-page[data-page="settings"]');
     const keys = document.getElementById('menu-keys');
